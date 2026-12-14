@@ -4,7 +4,7 @@
 {% include "panel/_sekmeler.html" %}
 <h1 class="serif">Eksik / hatalı kayıtlar</h1>
 <p class="soluk">Zorunlu alanlar: soyad, şehadet tarihi (gün/ay/yıl), rütbe/görev, kurum, şehadet yeri ve şehadet olayı.
-  <code>python -m app.cli yil-tamamla {{ secili_yil }}</code> komutu bunları haberlerden doldurmaya çalışır; çelişki bulursa kayda inceleme notu bırakır.</p>
+  <code>python -m app.cli yil-tamamla {{ secili_yil }}</code> komutu ad soyadı olan kayıtları internette arayıp doldurur; soyadı olmayan kayıtları aramaz, "İsim eksik" notuyla buraya bırakır. Çelişki bulursa kayda inceleme notu yazar.</p>
 
 <form method="get" action="/panel/eksikler" class="ara eksik-suzgec">
   <select name="yil" aria-label="Yıl">

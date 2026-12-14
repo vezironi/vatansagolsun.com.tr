@@ -731,3 +731,25 @@ def test_analizci_olustur_nvidia(monkeypatch, fabrika):
     (n,) = z.saglayicilar
     assert n.ad == "nvidia" and n.modeller == ["a/b", "c/d"]
     assert str(n.istemci.base_url).startswith("https://integrate.api.nvidia.com/v1")
+
+
+def test_nvidia_kaldirilan_ve_kapali_model_atlanir_ve_hatirlanir():
+    kaldirildi = openai.APIStatusError("gone", response=_yanit(410), body=None)
+    kapali = openai.PermissionDeniedError("forbidden", response=_yanit(403), body=None)
+    a, cagrilar = nvidia_uret({"m1": kaldirildi, "m2": kapali, "m3": GECERLI.model_dump_json()})
+    assert _cagir(a) == GECERLI and _cagir(a) == GECERLI
+    assert [c["model"] for c in cagrilar] == ["m1", "m2", "m3", "m3"]  # ölü modeller bir daha denenmez
+    a, _ = nvidia_uret({"m1": kaldirildi})
+    with pytest.raises(SaglayiciTukendi, match="nvidia-modeller"):
+        _cagir(a)
+
+
+def test_nvidia_429_hiz_siniri_retry_after_tasir_ve_once_gelir():
+    from app.analiz import SaglayiciHizSiniri
+
+    yanit = httpx2.Response(429, headers={"retry-after": "45"}, request=_istek())
+    hiz = openai.RateLimitError("slow", response=yanit, body=None)
+    a, _ = nvidia_uret({"m1": hiz, "m2": "bozuk"})
+    with pytest.raises(SaglayiciHizSiniri) as e:
+        _cagir(a)
+    assert e.value.bekle == 45

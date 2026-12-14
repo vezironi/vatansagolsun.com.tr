@@ -22,7 +22,8 @@ class Settings(BaseSettings):
     openai_modeli: str = "gpt-6-luna"
     gemini_modeli: str = "gemini-3.1-flash-lite"
     # NVIDIA build.nvidia.com ücretsiz modelleri: sırayla denenir, hesapta açık olmayan atlanır
-    nvidia_modelleri: list[str] = ["deepseek-ai/deepseek-v3.1", "meta/llama-3.3-70b-instruct", "openai/gpt-oss-120b"]
+    nvidia_modelleri: list[str] = ["nvidia/nemotron-3-ultra-550b-a55b", "minimaxai/minimax-m3.1-flash", "stepfun-ai/step-5-preview",
+                                   "nvidia/nemotron-3.5-lightning-30b-a3b", "z-ai/glm-5.3-flash"]
     gunluk_analiz_siniri: int = 200
     anthropic_api_key: str = ""  # boşsa SDK kendi kimlik çözümüne bırakılır
     openai_api_key: str = ""  # boşsa OPENAI_API_KEY ortam değişkenine bakılır

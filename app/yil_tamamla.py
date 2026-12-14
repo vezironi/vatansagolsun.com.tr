@@ -1,15 +1,18 @@
-"""`yil-tamamla <yıl>`: bir yılın kayıtlarını NVIDIA modelleriyle tamamlar.
+"""`yil-tamamla <yıl>`: bir yılın kayıtlarını NVIDIA modelleriyle tamamlar. İki adım, bu sırayla:
 
-1. Haber arşivi: Sabah ve TRT Haber'in o yıla ait şehitlik haberleri okunur, modele verilir. Haberdeki
-   kişi veritabanında varsa yalnızca BOŞ alanları doldurulur (dolu alan asla ezilmez); haberdeki şehadet
-   tarihi kayıttakiyle çelişirse kayda `inceleme_notu` yazılır. Yoksa yeni kayıt açılır (varsayılan:
-   onay bekliyor).
-2. Kayıtlar: zorunlu alanı hâlâ eksik olan kayıtların kendi kaynak metinleri (ve haber adresleri) modele
-   verilir; yine yalnızca boş alanlar dolar.
+1. Kayıtlar: o yılın zorunlu alanı eksik kayıtları (rütbe/görev, kurum, şehadet yeri, olayı ya da yalnızca
+   yılı bilinen tarih) tek tek internette aranır ("Ad Soyad" şehit; Bing Haberler). Soyadı geçen haberler
+   okunup modele verilir; model ad soyadı birebir tutan kişiyi bulursa kaydın BOŞ alanlarının hepsi
+   (memleket, baba adı, doğum yılı dahil) doldurulur, dolu alan asla ezilmez. Bulunan kişi başka bir yılda
+   şehit olmuşsa (adaş) bilgi eklenmez, kayda `inceleme_notu` yazılır. Soyadı olmayan kayıt aranmaz,
+   "isim eksik" notuyla panele düşer.
+2. Haberler: Sabah ve TRT Haber'in o yıla ait şehitlik haberleri okunur; sistemde olmayan şehit yeni kayıt
+   olarak eklenir (varsayılan: onay bekliyor), var olanın boş alanları doldurulur.
 
-İşlenen haberler ve kayıtlar `KaynakDurumu("yil_tamamla_<yıl>")` imlecinde tutulur: komut yarıda
+İşlenen kayıtlar ve haberler `KaynakDurumu("yil_tamamla_<yıl>")` imlecinde tutulur: komut yarıda
 kesilirse kaldığı yerden sürer (`--bastan` sıfırlar).
 """
+import hashlib
 import json
 import logging
 import time
@@ -25,8 +28,8 @@ from sqlalchemy.orm import Session
 
 from app import repo
 from app.aktarim import _kaynak_kaydi, dis_kimlik_sinirla, eslesen_bul, ham_to_veri, kaynak_durumu, temizle
-from app.analiz import SaglayiciGecici, SaglayiciTukendi
-from app.kaynaklar import HamKayit, KaynakHatasi, ayristir, haber
+from app.analiz import SaglayiciGecici, SaglayiciHizSiniri, SaglayiciTukendi
+from app.kaynaklar import HamKayit, KaynakHatasi, arama, ayristir, haber
 from app.kaynaklar.arsiv import ArsivOgesi
 from app.models import Durum, Hassasiyet, Kaynak, Kategori, Sehit
 from app.schemas import OLAY_UZUNLUGU
@@ -35,9 +38,14 @@ from app.text import ad_duzenle, isim_anahtari, katla, slug, soyad_duzenle
 logger = logging.getLogger(__name__)
 
 KAYNAK_KODU = "haber_arsiv"
+WEB_KAYNAK_KODU = "web_arama"
+ARAMA_SONUC_SINIRI = 5  # kişi başına okunacak en fazla haber
+ISIM_EKSIK_NOTU = "İsim eksik: soyadı yok, internette aranmadı. Soyadını ekleyin ya da kaydı silin."
 EN_COK_KISI = 20
 METIN_SINIRI = 15_000
-YENIDEN_DENEME_BEKLEMELERI = (20, 40, 80)  # NVIDIA ücretsiz katmanı dakikalık sınır uygular
+YENIDEN_DENEME_BEKLEMELERI = (20, 40, 80)  # 5xx / zaman aşımı / bozuk çıktı
+HIZ_SINIRI_BEKLEMELERI = (30, 60, 120, 180, 300, 300, 300, 300)  # 429: toplam ~30 dk sabırla beklenir
+VARSAYILAN_ARALIK = 3.0  # iki model çağrısı arasında en az bu kadar saniye (ücretsiz katmanı yormasın)
 
 # Zorunlu alanlar (ad her kayıtta zaten var): alan -> panelde görünen ad
 ZORUNLU_ALANLAR: dict[str, str] = {
@@ -48,7 +56,7 @@ ZORUNLU_ALANLAR: dict[str, str] = {
     "sehadet_yeri": "Şehadet yeri",
     "sehadet_olayi": "Şehadet olayı",
 }
-_METIN_ALANLARI = ("soyad", "gorev", "kurum", "memleket", "sehadet_yeri", "sehadet_olayi")
+_METIN_ALANLARI = ("soyad", "gorev", "kurum", "memleket", "baba_adi", "sehadet_yeri", "sehadet_olayi")
 _UZUNLUK = {"sehadet_olayi": OLAY_UZUNLUGU}
 
 
@@ -84,6 +92,8 @@ class ArsivKisi(BaseModel):
     kategori: Literal["asker", "jandarma", "polis", "ogretmen", "diger"] = "diger"
     kurum: str | None = None
     memleket: str | None = None
+    baba_adi: str | None = None
+    dogum_yili: int | None = None
     sehadet_tarihi: str | None = None  # YYYY-AA-GG
     sehadet_yeri: str | None = None
     sehadet_olayi: str | None = None
@@ -108,6 +118,7 @@ Kurallar:
 - gorev: rütbe ve görev birlikte, ör. "Piyade Uzman Çavuş", "Jandarma Astsubay Kıdemli Çavuş", "Polis Memuru", "Öğretmen".
 - kurum: bağlı olduğu kurum, ör. "Kara Kuvvetleri Komutanlığı", "Jandarma Genel Komutanlığı", "Emniyet Genel Müdürlüğü", "Millî Eğitim Bakanlığı".
 - memleket: doğduğu/nüfusa kayıtlı il (ve varsa ilçe).
+- baba_adi ve dogum_yili: yalnızca metinde açıkça geçiyorsa (doğum yılı yoksa ama yaşı ve şehadet yılı varsa null bırak).
 - sehadet_tarihi: şehit düştüğü gün (YYYY-AA-GG). Metinde yoksa, yayın tarihinden "bugün", "dün" gibi ifadelere göre çıkar; çıkaramıyorsan null. Anma/yıl dönümü haberlerinde haberin tarihini değil, gerçek şehadet tarihini yaz.
 - sehadet_yeri: şehit düştüğü yer (il/ilçe ya da bölge, ör. "Hakkari Çukurca", "Irak'ın kuzeyi, Pençe-Kilit bölgesi").
 - sehadet_olayi: nasıl şehit düştüğünü anlatan 1-2 cümle.
@@ -123,6 +134,8 @@ class Sayaclar:
     dolduruldu: int = 0
     not_eklendi: int = 0
     kayit: int = 0  # modele verilen eksik kayıt
+    aranan: int = 0  # internette aranan kayıt
+    bulunamadi: int = 0  # hakkında haber bulunamayan kayıt
     atlanan: int = 0
     hatali: int = 0
     mesajlar: list[str] = field(default_factory=list)
@@ -154,16 +167,43 @@ def durum_kodu(yil: int) -> str:
 
 # --- model çağrısı ----------------------------------------------------------------------------------
 
-def _analiz(analizci, *, baslik: str, govde: str, yayin: datetime, uyku: Callable[[float], None]) -> ArsivAnalizi:
-    """Geçici hatada (hız sınırı vb.) bekleyip yeniden dener; SaglayiciTukendi yukarı çıkar."""
-    for bekleme in (*YENIDEN_DENEME_BEKLEMELERI, None):
-        try:
-            return analizci.analiz_et(baslik=baslik, govde=govde, yayin=yayin)
-        except SaglayiciGecici:
-            if bekleme is None:
-                raise
-            uyku(bekleme)
-    raise AssertionError("ulaşılamaz")  # pragma: no cover
+class Cagirici:
+    """Model çağrılarını aralıklı yapar; hız sınırında (429) uzun, diğer geçici hatalarda kısa bekleyip
+    yeniden dener. SaglayiciTukendi ve tükenen denemeler yukarı çıkar."""
+
+    def __init__(self, analizci, *, uyku: Callable[[float], None], yaz: Callable[[str], None],
+                 aralik: float = VARSAYILAN_ARALIK, saat: Callable[[], float] = time.monotonic):
+        self.analizci, self.uyku, self.yaz, self.aralik, self.saat = analizci, uyku, yaz, aralik, saat
+        self._son: float | None = None
+
+    def _bekle_sira(self) -> None:
+        if self._son is not None:
+            kalan = self.aralik - (self.saat() - self._son)
+            if kalan > 0:
+                self.uyku(kalan)
+        self._son = self.saat()
+
+    def analiz(self, *, baslik: str, govde: str, yayin: datetime) -> ArsivAnalizi:
+        hiz_denemesi = gecici_denemesi = 0
+        while True:
+            self._bekle_sira()
+            try:
+                return self.analizci.analiz_et(baslik=baslik, govde=govde, yayin=yayin)
+            except SaglayiciHizSiniri as e:
+                if hiz_denemesi >= len(HIZ_SINIRI_BEKLEMELERI):
+                    raise
+                bekle = max(HIZ_SINIRI_BEKLEMELERI[hiz_denemesi], e.bekle or 0)
+                hiz_denemesi += 1
+                self.yaz(f"  NVIDIA istek sınırı doldu; {int(bekle)} sn bekleniyor "
+                         f"({hiz_denemesi}/{len(HIZ_SINIRI_BEKLEMELERI)})...")
+                self.uyku(bekle)
+            except SaglayiciGecici as e:
+                if gecici_denemesi >= len(YENIDEN_DENEME_BEKLEMELERI):
+                    raise
+                bekle = YENIDEN_DENEME_BEKLEMELERI[gecici_denemesi]
+                gecici_denemesi += 1
+                self.yaz(f"  NVIDIA geçici hata ({e}); {bekle} sn sonra yeniden denenecek...")
+                self.uyku(bekle)
 
 
 # --- kişiyi kayda uygulama ----------------------------------------------------------------------------
@@ -196,6 +236,9 @@ def doldur(sehit: Sehit, kisi: ArsivKisi, *, kaynak: str) -> tuple[bool, bool]:
         if deger and not (getattr(sehit, alan) or "").strip():
             setattr(sehit, alan, deger)
             degisti = True
+    if kisi.dogum_yili and sehit.dogum_yili is None and 1900 < kisi.dogum_yili <= (sehit.yil or 9999):
+        sehit.dogum_yili = kisi.dogum_yili
+        degisti = True
     if Kategori(sehit.kategori) == Kategori.diger and kisi.kategori != "diger" and not sehit.elle_duzenlendi:
         sehit.kategori = Kategori(kisi.kategori)
         degisti = True
@@ -270,7 +313,7 @@ def kisi_uygula(s: Session, kisi: ArsivKisi, *, yil: int, oge: ArsivOgesi, kayna
     sayac.yeni += 1
 
 
-# --- 1. haber arşivi --------------------------------------------------------------------------------
+# --- 2. haber arşivi --------------------------------------------------------------------------------
 
 def haberleri_isle(s: Session, ogeler: Iterable[ArsivOgesi], g, analizci, *, yil: int, yayinla: bool,
                    imlec: Imlec, sayac: Sayaclar, en_cok: int | None, yaz: Callable[[str], None],
@@ -296,7 +339,7 @@ def haberleri_isle(s: Session, ogeler: Iterable[ArsivOgesi], g, analizci, *, yil
             imlec.haberler.add(anahtar)  # başka yılın ya da şehitlikle ilgisiz haber: model çağrılmaz
             continue
         sayac.haber += 1
-        analiz = _analiz(analizci, baslik=makale.baslik, govde=makale.govde, yayin=yayin, uyku=uyku)
+        analiz = analizci.analiz(baslik=makale.baslik, govde=makale.govde, yayin=yayin)
         once = (sayac.yeni, sayac.dolduruldu, sayac.not_eklendi)
         if analiz.sehit_haberi:
             metin = f"{makale.baslik}\n\n{makale.govde[:4000]}"
@@ -317,7 +360,7 @@ def haberleri_isle(s: Session, ogeler: Iterable[ArsivOgesi], g, analizci, *, yil
     return True
 
 
-# --- 2. eksik kayıtlar ------------------------------------------------------------------------------
+# --- 1. eksik kayıtlar (internette kişi araması) ------------------------------------------------------
 
 def eksik_kayitlar(s: Session, yil: int) -> list[Sehit]:
     return list(s.scalars(
@@ -336,11 +379,11 @@ def _haber_kaynagi(url: str | None):
 
 
 def kayit_metinleri(sehit: Sehit, g) -> list[str]:
-    """Kaydın kaynaklarındaki metinler; metni olmayan haber adresi indirilir."""
+    """Kaydın kendi kaynaklarındaki metinler; metni olmayan haber adresi indirilir."""
     metinler = []
     for ky in sehit.kaynaklar:
         if ky.metin and ky.metin.strip():
-            metinler.append(f"[{ky.kaynak_adi}]\n{ky.metin.strip()}")
+            metinler.append(f"[Kaynak: {ky.kaynak_adi}]\n{ky.metin.strip()[:5000]}")
             continue
         kaynak = _haber_kaynagi(ky.url)
         if kaynak is None:
@@ -350,19 +393,69 @@ def kayit_metinleri(sehit: Sehit, g) -> list[str]:
         except KaynakHatasi as hata:
             logger.warning("%s indirilemedi: %s", ky.url, hata)
             continue
-        metinler.append(f"[{kaynak.ad}] {makale.baslik}\n{makale.govde}")
+        metinler.append(f"[Kaynak: {kaynak.ad}] {makale.baslik}\n{makale.govde[:5000]}")
     return metinler
 
 
+@dataclass
+class Bulgu:
+    baslik: str
+    url: str
+    kaynak: str
+    metin: str
+
+
+def kisiyi_ara(sehit: Sehit, g, *, yil: int) -> list[Bulgu]:
+    """"Ad Soyad" şehit araması; soyadı geçen, şehadet yılından önce yayımlanmamış haberler okunur."""
+    soyad_k = katla(sehit.soyad or "")
+    try:
+        sonuclar = arama.haber_ara(g, f'"{sehit.ad} {sehit.soyad}" şehit')
+    except KaynakHatasi as hata:
+        logger.warning("%s aranamadı: %s", sehit.gorunen_ad, hata)
+        return []
+    uygun = [r for r in sonuclar
+             if soyad_k and soyad_k in katla(f"{r.baslik} {r.ozet}") and (r.yayin is None or r.yayin.year >= yil)]
+    uygun.sort(key=lambda r: (r.yayin is None or r.yayin.year != yil))  # önce şehadet yılındaki haberler
+    bulgular: list[Bulgu] = []
+    goruldu: set[str] = set()
+    for r in uygun:
+        if len(bulgular) >= ARAMA_SONUC_SINIRI:
+            break
+        if r.url in goruldu:
+            continue
+        goruldu.add(r.url)
+        try:
+            makale = arama.makale_cek(g, r.url)
+        except KaynakHatasi as hata:
+            logger.warning("%s okunamadı: %s", r.url, hata)
+            continue
+        if soyad_k not in katla(makale.metin) or (makale.yayin and makale.yayin.year < yil):
+            continue
+        bulgular.append(Bulgu(baslik=makale.baslik or r.baslik, url=r.url, kaynak=r.kaynak,
+                              metin=makale.metin[:5000]))
+    return bulgular
+
+
 def _kisiyi_sec(sehit: Sehit, kisiler: list[ArsivKisi]) -> ArsivKisi | None:
-    anahtar = sehit.isim_anahtari
+    """Ad soyadı kayıtla birebir tutan kişi (isim anahtarı); yoksa None."""
     for kisi in kisiler:
         soyad = soyad_duzenle(kisi.soyad) if kisi.soyad and kisi.soyad.strip() else None
-        if isim_anahtari(ad_duzenle(kisi.ad or ""), soyad, None) == anahtar:
+        if soyad and isim_anahtari(ad_duzenle(kisi.ad or ""), soyad, None) == sehit.isim_anahtari:
             return kisi
-    if len(kisiler) == 1 and katla(kisiler[0].ad or "").split()[:1] == katla(sehit.ad or "").split()[:1]:
-        return kisiler[0]  # tek kişi ve adı tutuyor (soyad kayıtta eksik olabilir)
     return None
+
+
+def _web_kaynaklarini_ekle(sehit: Sehit, bulgular: list[Bulgu]) -> None:
+    """Bilgi alınan haberler kaydın kaynaklarına eklenir (aynı adres iki kez eklenmez)."""
+    var = {k.dis_kimlik for k in sehit.kaynaklar if k.kaynak_kodu == WEB_KAYNAK_KODU}
+    for b in bulgular:
+        dis_kimlik = f"{sehit.id}:{hashlib.sha1(b.url.encode('utf-8')).hexdigest()[:16]}"
+        if dis_kimlik in var:
+            continue
+        var.add(dis_kimlik)
+        sehit.kaynaklar.append(Kaynak(url=b.url, baslik=b.baslik[:500], metin=b.metin[:1500],
+                                      kaynak_adi=(b.kaynak or "Web")[:100], kaynak_kodu=WEB_KAYNAK_KODU,
+                                      dis_kimlik=dis_kimlik))
 
 
 def kayitlari_isle(s: Session, g, analizci, *, yil: int, imlec: Imlec, sayac: Sayaclar, en_cok: int | None,
@@ -371,24 +464,54 @@ def kayitlari_isle(s: Session, g, analizci, *, yil: int, imlec: Imlec, sayac: Sa
     for sehit in eksik_kayitlar(s, yil):
         if sehit.id in imlec.kayitlar:
             continue
+        if not (sehit.soyad or "").strip():
+            if _not_ekle(sehit, ISIM_EKSIK_NOTU):
+                sayac.not_eklendi += 1
+                yaz(f"  #{sehit.id} {sehit.gorunen_ad}: soyadı yok, panelde Eksik / Hatalı'ya eklendi")
+            imlec.kayitlar.add(sehit.id)
+            durum.imlec = imlec.yaz()
+            s.commit()
+            continue
         if en_cok is not None and sayac.haber + sayac.kayit >= en_cok:
             return False
-        metinler = kayit_metinleri(sehit, g)
-        if metinler:
+        sayac.aranan += 1
+        bulgular = kisiyi_ara(sehit, g, yil=yil)
+        metinler = [f"[Kaynak: {b.kaynak} — {b.url}]\n{b.baslik}\n{b.metin}" for b in bulgular]
+        metinler += kayit_metinleri(sehit, g)
+        if not metinler:
+            sayac.bulunamadi += 1
+            yaz(f"  #{sehit.id} {sehit.gorunen_ad}: internette bilgi bulunamadı")
+        else:
             sayac.kayit += 1
             govde = "\n\n---\n\n".join(metinler)[:METIN_SINIRI]
-            yayin = datetime(yil, 12, 31, tzinfo=timezone.utc)
-            analiz = _analiz(analizci, baslik=f"{sehit.gorunen_ad} hakkındaki kaynak metinleri", govde=govde,
-                             yayin=yayin, uyku=uyku)
+            analiz = analizci.analiz(baslik=f"{sehit.gorunen_ad} hakkında bulunan haberler", govde=govde,
+                                     yayin=datetime(yil, 12, 31, tzinfo=timezone.utc))
             kisi = _kisiyi_sec(sehit, analiz.kisiler)
-            if kisi is not None:
+            _, _, kisi_yili = ayristir.tarih_coz(kisi.sehadet_tarihi) if kisi else (None, None, None)
+            if kisi is None:
+                sayac.bulunamadi += 1
+                yaz(f"  #{sehit.id} {sehit.gorunen_ad}: haberlerde ad soyadı tutan şehit bulunamadı")
+            elif kisi_yili is not None and sehit.yil is not None and kisi_yili != sehit.yil:
+                # Adaş: aynı ad soyadla başka yılda şehit olmuş biri. Bilgileri bu kayda yazılmaz.
+                if _not_ekle(sehit, f"Aynı ad soyadla {kisi_yili} yılında şehit olan biri bulundu; bilgiler "
+                                    f"eklenmedi, kaydın yılını ({sehit.yil}) kontrol edin. Kaynak: "
+                                    f"{bulgular[0].url if bulgular else 'kayıt kaynakları'}"):
+                    sayac.not_eklendi += 1
+                yaz(f"  #{sehit.id} {sehit.gorunen_ad}: başka yıl ({kisi_yili}) çıktı, inceleme notu eklendi")
+            else:
                 eksik_once = eksik_alanlar(sehit)
-                degisti, not_eklendi = doldur(sehit, kisi, kaynak="kaydın kendi kaynakları")
+                kaynak = bulgular[0].kaynak if bulgular else "kaydın kendi kaynakları"
+                degisti, not_eklendi = doldur(sehit, kisi, kaynak=kaynak)
                 sayac.dolduruldu += degisti
                 sayac.not_eklendi += not_eklendi
                 if degisti:
+                    _web_kaynaklarini_ekle(sehit, bulgular)
                     dolan = [ZORUNLU_ALANLAR[a] for a in eksik_once if a not in eksik_alanlar(sehit)]
-                    yaz(f"  #{sehit.id} {sehit.gorunen_ad}: " + (", ".join(dolan) or "ek alanlar") + " dolduruldu")
+                    kalan = [ZORUNLU_ALANLAR[a] for a in eksik_alanlar(sehit)]
+                    yaz(f"  #{sehit.id} {sehit.gorunen_ad}: " + (", ".join(dolan) or "ek bilgiler") + " dolduruldu"
+                        + (f" (hâlâ eksik: {', '.join(kalan)})" if kalan else ""))
+                else:
+                    yaz(f"  #{sehit.id} {sehit.gorunen_ad}: haberlerde yeni bilgi yok")
         imlec.kayitlar.add(sehit.id)
         durum.imlec = imlec.yaz()
         s.commit()
@@ -399,7 +522,9 @@ def kayitlari_isle(s: Session, g, analizci, *, yil: int, imlec: Imlec, sayac: Sa
 
 def calistir(s: Session, *, yil: int, g, analizci, ogeler: Callable[[], Iterable[ArsivOgesi]] | None,
              kayitlar: bool = True, yayinla: bool = False, bastan: bool = False, en_cok: int | None = None,
-             yaz: Callable[[str], None] = print, uyku: Callable[[float], None] = time.sleep) -> Sayaclar:
+             yaz: Callable[[str], None] = print, uyku: Callable[[float], None] = time.sleep,
+             aralik: float = VARSAYILAN_ARALIK) -> Sayaclar:
+    analizci = Cagirici(analizci, uyku=uyku, yaz=yaz, aralik=aralik)
     durum = kaynak_durumu(s, durum_kodu(yil))
     imlec = Imlec() if bastan else Imlec.oku(durum.imlec)
     durum.imlec = imlec.yaz()
@@ -407,14 +532,14 @@ def calistir(s: Session, *, yil: int, g, analizci, ogeler: Callable[[], Iterable
     sayac = Sayaclar()
     devam = True
     try:
-        if ogeler is not None:
-            yaz(f"{yil} haber arşivi taranıyor (Sabah, TRT Haber)...")
-            devam = haberleri_isle(s, ogeler(), g, analizci, yil=yil, yayinla=yayinla, imlec=imlec, sayac=sayac,
-                                   en_cok=en_cok, yaz=yaz, uyku=uyku)
-        if devam and kayitlar:
-            yaz(f"{yil} kayıtlarının eksik alanları tamamlanıyor...")
+        if kayitlar:
+            yaz(f"1/2 {yil} kayıtlarındaki eksik bilgiler internette aranıyor...")
             devam = kayitlari_isle(s, g, analizci, yil=yil, imlec=imlec, sayac=sayac, en_cok=en_cok, yaz=yaz,
                                    uyku=uyku)
+        if devam and ogeler is not None:
+            yaz(f"2/2 {yil} haberleri taranıyor (Sabah, TRT Haber); sistemde olmayan şehitler eklenecek...")
+            devam = haberleri_isle(s, ogeler(), g, analizci, yil=yil, yayinla=yayinla, imlec=imlec, sayac=sayac,
+                                   en_cok=en_cok, yaz=yaz, uyku=uyku)
         if not devam:
             sayac.mesajlar.append(f"çağrı sınırına ({en_cok}) ulaşıldı; kalanı için komutu tekrar çalıştırın")
     except SaglayiciTukendi as hata:

@@ -332,31 +332,32 @@ docker compose exec app python -m app.cli sehitlerimiz-kontrol
 
 ### Bir yılı yapay zekâyla tamamlama (`yil-tamamla`)
 
-Bir yılın kayıtlarındaki eksik bilgileri doldurmak ve haberlerde geçip veritabanında olmayan şehitleri bulmak için:
+Bir yılın kayıtlarındaki eksik bilgileri internetten tamamlamak, ardından haberlerde geçip sistemde olmayan şehitleri eklemek için:
 
 ```bash
 docker compose exec app python -m app.cli yil-tamamla 2026
 ```
 
-Komut NVIDIA'nın ücretsiz modellerini kullanır; `.env` dosyasında `NVIDIA_API_KEY` tanımlı olmalıdır (bkz. "Yapay zekâ analizi"). İki adımda çalışır:
+Komut NVIDIA'nın ücretsiz modellerini kullanır; `.env` dosyasında `NVIDIA_API_KEY` tanımlı olmalıdır (bkz. "Yapay zekâ analizi"). İki adımda, bu sırayla çalışır:
 
-1. **Haber arşivi:** Sabah'ın aylık site haritası arşivinden ve TRT Haber'in "şehit" etiketi sayfalarından o yılın şehitlik haberleri okunur. Haberdeki kişi veritabanında varsa yalnızca **boş** alanları doldurulur; dolu bir alan asla değiştirilmez. Kişi yoksa yeni kayıt açılır ve **onay bekler** (doğrudan yayına almak için `--yayinla`). Tarihi başka bir yıla ait olan (anma haberindeki eski şehit gibi) ya da soyadı belli olmayan kişi yeni kayıt olarak eklenmez.
-2. **Eksik kayıtlar:** zorunlu alanı hâlâ boş olan kayıtların kendi kaynak metinleri modele verilir, bulunan bilgiler boş alanlara yazılır.
+1. **Önce sizin kayıtlarınız:** O yılın kayıtlarından ad soyadı olan ama rütbe/görev, kurum, şehadet yeri, şehadet olayı eksik olan ya da tarihi yalnızca yıl olarak bilinen her kişi internette aranır (Bing Haberler'de `"Ad Soyad" şehit`). Soyadı geçen haberler okunup yapay zekâya verilir; ad soyadı birebir tutan şehit bulunursa kaydın **bütün boş alanları** (memleket, baba adı, doğum yılı dahil) doldurulur ve bilgi alınan haberler kaydın kaynaklarına eklenir. Dolu bir alan asla değiştirilmez. Bulunan kişi başka bir yılda şehit olmuşsa (adaş) bilgi yazılmaz, kayda inceleme notu düşülür. **Soyadı olmayan** kayıt aranmaz; "İsim eksik" notuyla panelde **Eksik / Hatalı** sekmesine düşer.
+2. **Sonra haber siteleri:** Sabah'ın aylık site haritası arşivinden ve TRT Haber'in "şehit" etiketi sayfalarından o yılın şehitlik haberleri okunur. Sistemde olmayan şehit yeni kayıt olarak eklenir ve **onay bekler** (doğrudan yayına almak için `--yayinla`). Tarihi başka bir yıla ait olan (anma haberindeki eski şehit gibi) ya da soyadı belli olmayan kişi eklenmez.
 
 Zorunlu alanlar: ad soyad, şehadet tarihi (gün/ay/yıl), rütbe/görev, kurum, şehadet yeri ve şehadet olayı. Haberdeki şehadet tarihi kayıttakiyle çelişirse kayıt değiştirilmez, kayda bir **inceleme notu** yazılır.
 
-Panelde **Eksik / Hatalı** sekmesi seçtiğiniz yılın eksik alanlı ve inceleme notlu kayıtlarını listeler. Her kaydı düzenleyebilir, notunu kaldırabilir ya da kalıcı olarak silebilirsiniz.
+Panelde **Eksik / Hatalı** sekmesi seçtiğiniz yılın eksik alanlı ve inceleme notlu kayıtlarını listeler. Her kaydı düzenleyebilir (elle araştırıp doldurmak için), notunu kaldırabilir ya da kalıcı olarak silebilirsiniz.
 
 Seçenekler:
 
 ```bash
-... yil-tamamla 2026 --sadece haber   # yalnızca haber arşivini tara
-... yil-tamamla 2026 --sadece kayit   # yalnızca var olan kayıtları tamamla
-... yil-tamamla 2026 --en-cok 50      # en fazla 50 model çağrısı yap
+... yil-tamamla 2026 --sadece kayit   # yalnızca 1. adım: var olan kayıtları internette ara
+... yil-tamamla 2026 --sadece haber   # yalnızca 2. adım: haber sitelerinden eksik şehitleri ekle
+... yil-tamamla 2026 --en-cok 50      # en fazla 50 yapay zekâ çağrısı yap
+... yil-tamamla 2026 --aralik 6       # iki çağrı arasında en az 6 sn bekle (varsayılan 3)
 ... yil-tamamla 2026 --bastan         # işlenenleri unutup baştan başla
 ```
 
-Komut kesilirse (Ctrl+C ya da hata) aynı komutu tekrar çalıştırın; işlenen haber ve kayıtları atlayıp kaldığı yerden sürer. NVIDIA'nın ücretsiz katmanında dakikalık istek sınırı vardır; komut sınıra takılınca bekleyip yeniden dener, yine de bir yılın taranması uzun sürebilir (yüzlerce haber). Arka planda çalıştırmak için `docker compose exec -d app ...` kullanabilirsiniz. Hürriyet ve AA'nın geçmiş haber listeleri betikle yüklendiği için bu komutta taranmaz.
+Komut kesilirse (Ctrl+C ya da hata) aynı komutu tekrar çalıştırın; işlenen kayıt ve haberleri atlayıp kaldığı yerden sürer. NVIDIA'nın ücretsiz katmanında istek sınırı vardır; sınıra takılınca komut ekrana yazarak bekler (30 sn'den 5 dakikaya kadar) ve devam eder. Bir yılın tamamı uzun sürebilir; arka planda çalıştırmak için `docker compose exec -d app ...` kullanabilirsiniz. Hürriyet ve AA'nın geçmiş haber listeleri betikle yüklendiği için 2. adımda taranmaz (1. adımdaki kişi aramasında bu sitelerin haberleri de okunur).
 
 ### Excel ile toplu ekleme
 
@@ -423,7 +424,7 @@ Dikkat: ChatGPT uygulamasındaki abonelik ya da bakiye API'de **geçmez**. API i
 2. https://build.nvidia.com/settings/api-keys sayfasından bir anahtar oluşturun (`nvapi-` ile başlar).
 3. `.env` dosyasına yapıştırın: `NVIDIA_API_KEY=nvapi-...`
 
-NVIDIA'nın ücretsiz uç noktaları OpenAI uyumludur (`https://integrate.api.nvidia.com/v1`). Hangi modelin ücretsiz açık olduğu hesaba göre değişebildiği için `NVIDIA_MODELLERI` listesindeki modeller sırayla denenir; hesabınızda açık olmayan model ("not found") atlanır. Varsayılan liste: `["deepseek-ai/deepseek-v3.1","meta/llama-3.3-70b-instruct","openai/gpt-oss-120b"]`. Başka bir ücretsiz modeli build.nvidia.com/models sayfasındaki **Free Endpoint** etiketinden bulup listeye ekleyebilirsiniz. Ücretsiz katmanda dakikalık istek sınırı vardır; sınıra takılınca o tur sıradaki model/sağlayıcı denenir.
+NVIDIA'nın ücretsiz uç noktaları OpenAI uyumludur (`https://integrate.api.nvidia.com/v1`). Hangi modelin ücretsiz açık olduğu hesaba göre değişebildiği için `NVIDIA_MODELLERI` listesindeki modeller sırayla denenir; hesabınızda açık olmayan model ("not found") atlanır. Varsayılan liste: `["nvidia/nemotron-3-ultra-550b-a55b","minimaxai/minimax-m3.1-flash","stepfun-ai/step-5-preview","nvidia/nemotron-3.5-lightning-30b-a3b","z-ai/glm-5.3-flash"]`. NVIDIA eski modelleri zaman zaman kaldırır; kaldırılan ya da hesabınıza kapalı model kendiliğinden atlanır. Şu an sunulan modelleri görmek için `docker compose exec app python -m app.cli nvidia-modeller` çalıştırın ve `.env` dosyasındaki `NVIDIA_MODELLERI` listesini buna göre güncelleyin. Ücretsiz katmanda dakikalık istek sınırı vardır; sınıra takılınca o tur sıradaki model/sağlayıcı denenir.
 
 Anahtarları ekledikten sonra `docker compose up -d` ile yeniden başlatın. `GOOGLE_API_KEY` ve `ANTHROPIC_AUTH_TOKEN` ayar dosyasından değil, gerçek ortam değişkenlerinden okunur (Docker, `.env` içeriğini kapsayıcıya aktarır). Anahtarları kimseyle paylaşmayın; panelde de gösterilmezler, yalnızca "var" ya da "yok" yazar.
 

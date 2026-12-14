@@ -260,12 +260,15 @@ def yil_tamamla(argv: list[str]) -> int:
 
     ayril = argparse.ArgumentParser(prog="python -m app.cli yil-tamamla")
     ayril.add_argument("yil", type=int, help="ör. 2026")
-    ayril.add_argument("--sadece", choices=["haber", "kayit"],
-                       help="yalnızca haber arşivini tara ya da yalnızca var olan kayıtları tamamla")
+    ayril.add_argument("--sadece", choices=["kayit", "haber"],
+                       help="yalnızca var olan kayıtları internette arayıp tamamla (1. adım) ya da yalnızca "
+                            "haber sitelerinden eksik şehitleri ekle (2. adım)")
     ayril.add_argument("--yayinla", action="store_true",
                        help="haberlerden bulunan yeni kişileri onay beklemeden yayına al")
     ayril.add_argument("--bastan", action="store_true", help="işlenenleri unutup baştan başla")
     ayril.add_argument("--en-cok", type=int, default=None, metavar="N", help="en fazla N model çağrısı yap")
+    ayril.add_argument("--aralik", type=float, default=yt.VARSAYILAN_ARALIK, metavar="SN",
+                       help=f"iki model çağrısı arasında en az SN saniye (varsayılan {yt.VARSAYILAN_ARALIK:g})")
     secenekler = ayril.parse_args(argv)
     if not 1900 <= secenekler.yil <= bugun().year:
         print(f"Geçersiz yıl: {secenekler.yil}", file=sys.stderr)
@@ -277,7 +280,11 @@ def yil_tamamla(argv: list[str]) -> int:
         return 1
     analizci = NvidiaAnalizci(list(ayarlar.nvidia_modelleri or NVIDIA_MODELLERI), api_anahtari=anahtar,
                               sema=yt.ArsivAnalizi, sistem_istemi=yt.ARSIV_ISTEMI)
-    g = Getirici()
+    from app.kaynaklar import arama
+
+    # Kişi araması için arama motoru ve aramada çıkan haber siteleri bu komutta izinlidir. Okunamayan site
+    # kısa beklemelerle denenip atlanır (toplu aktarımın 30-60-120 sn beklemeleri burada fazla uzun).
+    g = Getirici(izinler=[*ayarlar.kaynak_izinleri, arama.ARAMA_KODU, arama.WEB_KODU], yeniden_deneme=(10, 30))
     izinli = tuple(k for k in arsiv.ARSIV_KAYNAKLARI if k in ayarlar.kaynak_izinleri)
     ogeler = None
     if secenekler.sadece != "kayit" and izinli:
@@ -286,7 +293,9 @@ def yil_tamamla(argv: list[str]) -> int:
         try:
             sayac = yt.calistir(session, yil=secenekler.yil, g=g, analizci=analizci, ogeler=ogeler,
                                 kayitlar=secenekler.sadece != "haber", yayinla=secenekler.yayinla,
-                                bastan=secenekler.bastan, en_cok=secenekler.en_cok)
+                                bastan=secenekler.bastan, en_cok=secenekler.en_cok,
+                                aralik=max(secenekler.aralik, 0.0),
+                                yaz=lambda m: print(m, flush=True))  # docker exec'te ilerleme anında görünsün
         except KeyboardInterrupt:
             session.rollback()
             print("\nDurduruldu — kaldığı yerden devam için aynı komutu çalıştırın.")
@@ -294,7 +303,9 @@ def yil_tamamla(argv: list[str]) -> int:
         kalan = len(yt.eksik_kayitlar(session, secenekler.yil))
         notlu = session.scalar(select(func.count()).select_from(Sehit).where(
             Sehit.yil == secenekler.yil, Sehit.inceleme_notu.is_not(None)))
-    print(f"\nyil-tamamla {secenekler.yil}: haber={sayac.haber} kayıt={sayac.kayit} yeni={sayac.yeni} "
+    sys.stdout.flush()
+    print(f"\nyil-tamamla {secenekler.yil}: aranan kayıt={sayac.aranan} bulunamayan={sayac.bulunamadi} "
+          f"haber={sayac.haber} yeni={sayac.yeni} "
           f"dolduruldu={sayac.dolduruldu} not={sayac.not_eklendi} atlanan={sayac.atlanan} hatalı={sayac.hatali}")
     if sayac.yeni and not secenekler.yayinla:
         print(f"{sayac.yeni} yeni kayıt panelde onay bekliyor.")
@@ -303,6 +314,31 @@ def yil_tamamla(argv: list[str]) -> int:
     for mesaj in sayac.mesajlar:
         print(mesaj, file=sys.stderr)
     return 1 if sayac.mesajlar and not any("çağrı sınırına" in m for m in sayac.mesajlar) else 0
+
+
+def nvidia_modeller() -> int:
+    """NVIDIA'nın şu an sunduğu modelleri listeler; NVIDIA_MODELLERI'ndekilerin durumunu gösterir."""
+    import openai
+
+    from app.analiz import NVIDIA_MODELLERI
+    from app.analiz_saglayicilari import NVIDIA_TABAN_URL, nvidia_anahtari
+
+    ayarlar = get_settings()
+    istemci = openai.OpenAI(api_key=nvidia_anahtari(ayarlar.nvidia_api_key) or "yok", base_url=NVIDIA_TABAN_URL,
+                            timeout=30, max_retries=1)
+    try:
+        sunulan = sorted(m.id for m in istemci.models.list())
+    except openai.APIError as hata:
+        print(f"Model listesi alınamadı: {type(hata).__name__}", file=sys.stderr)
+        return 1
+    secili = list(ayarlar.nvidia_modelleri or NVIDIA_MODELLERI)
+    print("NVIDIA_MODELLERI (sırayla denenir):")
+    for m in secili:
+        print(f"  {'✓' if m in sunulan else '✗ artık sunulmuyor'}  {m}")
+    print(f"\nNVIDIA'nın sunduğu {len(sunulan)} model (gömme/güvenlik modelleri haberi okuyamaz):")
+    for m in sunulan:
+        print(f"  {m}")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -322,11 +358,13 @@ def main(argv: list[str] | None = None) -> int:
         return topla(argv[1:])
     if argv == ["aktarim-durumu"]:
         return aktarim_durumu()
+    if argv == ["nvidia-modeller"]:
+        return nvidia_modeller()
     if argv and argv[0] == "yil-tamamla":
         return yil_tamamla(argv[1:])
     print("Kullanım: python -m app.cli sifre-olustur | ornek-veri [--sil] [--eminim] | "
           "aktar <egm|sg|kahramanlar|sehitlerimiz|temmuz15|hepsi> [--bastan] | aktarim-durumu | sehitlerimiz-kontrol | topla [--kaynak KOD] | "
-          "yil-tamamla <yıl> [--sadece haber|kayit] [--yayinla] [--bastan] [--en-cok N]", file=sys.stderr)
+          "yil-tamamla <yıl> [--sadece haber|kayit] [--yayinla] [--bastan] [--en-cok N] | nvidia-modeller", file=sys.stderr)
     return 2
 
 

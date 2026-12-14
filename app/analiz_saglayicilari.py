@@ -7,6 +7,7 @@ SDK hatalarını ikiye ayırır:
 Hata iletileri yalnızca sınıf adı/sabit metin taşır; API anahtarı hiçbir yerde yazılmaz.
 """
 import json
+import logging
 import os
 import re
 from datetime import datetime
@@ -24,10 +25,13 @@ from app.analiz import (
     SDK_YENIDEN_DENEME,
     SISTEM_ISTEMI,
     SaglayiciGecici,
+    SaglayiciHizSiniri,
     SaglayiciTukendi,
     gemini_gunluk_bitis,
     kullanici_icerigi,
 )
+
+logger = logging.getLogger(__name__)
 
 __all__ = ["ClaudeAnalizci", "GeminiAnalizci", "NvidiaAnalizci", "OpenAIAnalizci", "SaglayiciGecici",
            "SaglayiciTukendi", "gemini_anahtari", "nvidia_anahtari"]
@@ -212,6 +216,14 @@ def json_istemi(sema: type[BaseModel]) -> str:
 NVIDIA_JSON_ISTEMI = json_istemi(HaberAnalizi)
 
 
+def _retry_after(e: openai.APIStatusError) -> float | None:
+    try:
+        deger = float(e.response.headers.get("retry-after", ""))
+    except (AttributeError, TypeError, ValueError):
+        return None
+    return deger if 0 < deger <= 3600 else None
+
+
 def _json_ayikla(metin: str) -> str:
     """Model çıktısından JSON nesnesini ayıklar: <think> blokları ve ``` çitleri atılır."""
     metin = _DUSUNCE.sub("", metin or "")
@@ -224,8 +236,9 @@ def _json_ayikla(metin: str) -> str:
 class NvidiaAnalizci:
     """NVIDIA build.nvidia.com (NIM) ücretsiz modelleri; OpenAI uyumlu Chat Completions uç noktası.
 
-    Ücretsiz katmanda hangi modelin açık olduğu hesaba göre değişir: modeller sırayla denenir, "model yok"
-    (404) dönen model atlanıp sıradakine geçilir. Hepsi yoksa sağlayıcı tükendi sayılır.
+    Ücretsiz katmanda hangi modelin açık olduğu hesaba göre değişir ve NVIDIA eski modelleri kaldırır:
+    modeller sırayla denenir; "model yok" (404), "kaldırıldı" (410) ya da bu hesaba kapalı (403) dönen model
+    atlanır ve bu nesnenin ömrü boyunca bir daha denenmez. Hepsi yoksa sağlayıcı tükendi sayılır.
     """
 
     ad = "nvidia"
@@ -236,24 +249,39 @@ class NvidiaAnalizci:
         self.sistem_istemi = sistem_istemi + json_istemi(sema)
         self.modeller = [m for m in modeller if m]
         self.model = ", ".join(self.modeller)
+        self.kullanilamayan: set[str] = set()
         if istemci is None:
+            # SDK'nın kendi tekrarı kapalı: 429'da gizlice art arda istek atıp sınırı daha da zorlamasın;
+            # bekleme/yeniden deneme çağırana aittir (bkz. yil_tamamla.Cagirici).
             istemci = openai.OpenAI(api_key=nvidia_anahtari(api_anahtari) or "yok", base_url=NVIDIA_TABAN_URL,
-                                    timeout=ISTEK_ZAMAN_ASIMI, max_retries=SDK_YENIDEN_DENEME)
+                                    timeout=ISTEK_ZAMAN_ASIMI, max_retries=0)
         self.istemci = istemci
 
     def analiz_et(self, *, baslik: str, govde: str, yayin: datetime) -> BaseModel:
+        """Modelleri sırayla dener. Hepsi geçici hata verdiyse, içlerinde hız sınırı varsa o yükseltilir."""
         gecici: SaglayiciGecici | None = None
+        hiz: SaglayiciHizSiniri | None = None
         for model in self.modeller:
+            if model in self.kullanilamayan:
+                continue
             try:
                 return self._tek_model(model, baslik=baslik, govde=govde, yayin=yayin)
-            except SaglayiciGecici as e:  # hız sınırı / bozuk çıktı: aynı turda sıradaki model denensin
+            except SaglayiciHizSiniri as e:  # sınır model başına olabilir: sıradaki model denensin
+                hiz = e
+            except SaglayiciGecici as e:  # 5xx / zaman aşımı / bozuk çıktı: aynı turda sıradaki model denensin
                 gecici = e
             except SaglayiciTukendi as e:
                 if not str(e).startswith("model bulunamadı"):
                     raise  # kimlik/kredi: diğer modeller de aynı anahtarı kullanır
+                logger.warning("NVIDIA modeli kullanılamıyor, atlanıyor: %s", model)
+                self.kullanilamayan.add(model)
+        if hiz is not None:
+            raise hiz
         if gecici is not None:
             raise gecici
-        raise SaglayiciTukendi(f"NVIDIA modellerinin hiçbiri bu hesapta kullanılamıyor: {self.model}")
+        raise SaglayiciTukendi(
+            f"NVIDIA modellerinin hiçbiri kullanılamıyor (kaldırılmış ya da hesaba kapalı): {self.model}. "
+            "Açık modelleri görmek için: python -m app.cli nvidia-modeller")
 
     def _tek_model(self, model: str, *, baslik: str, govde: str, yayin: datetime) -> BaseModel:
         try:
@@ -264,13 +292,16 @@ class NvidiaAnalizci:
                 messages=[{"role": "system", "content": self.sistem_istemi},
                           {"role": "user", "content": kullanici_icerigi(baslik, govde, yayin)}],
             )
-        except (openai.AuthenticationError, openai.PermissionDeniedError) as e:
-            raise SaglayiciTukendi("NVIDIA kimlik doğrulaması/yetkisi başarısız") from e
+        except openai.AuthenticationError as e:
+            raise SaglayiciTukendi("NVIDIA kimlik doğrulaması başarısız (anahtar geçersiz)") from e
         except openai.APIStatusError as e:
             if e.status_code == 402:
                 raise SaglayiciTukendi("NVIDIA kredisi bitti") from e
-            if _model_hatasi_mi(e.status_code, str(e), ("model",)):
+            # 403: anahtar geçerli ama bu model hesaba kapalı; 410: model kaldırıldı
+            if e.status_code in (403, 410) or _model_hatasi_mi(e.status_code, str(e), ("model",)):
                 raise _model_yok(model) from e
+            if e.status_code == 429:
+                raise SaglayiciHizSiniri("NVIDIA istek sınırı doldu (429)", bekle=_retry_after(e)) from e
             raise SaglayiciGecici(f"NVIDIA isteği başarısız: {type(e).__name__} {e.status_code}") from e
         except openai.APIError as e:
             raise SaglayiciGecici(f"NVIDIA isteği başarısız: {type(e).__name__}") from e

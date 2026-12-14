@@ -244,3 +244,110 @@ def test_cli_nvidia_anahtari_yoksa_hata(monkeypatch, capsys):
     assert cli.main(["yil-tamamla", "2026"]) == 1
     assert "NVIDIA_API_KEY" in capsys.readouterr().err
     assert cli.main(["yil-tamamla", "1500"]) == 2
+
+
+def test_hiz_sinirinda_uzun_beklenir_retry_after_uyulur_ve_cagrilar_aralikli(session):
+    from app.analiz import SaglayiciHizSiniri
+
+    g = SahteGetirici({SABAH_URL: _makale_html("Şehit", "şehit oldu"), SABAH_URL + "2": _makale_html("Şehit", "şehit")})
+    a = SahteAnalizci(SaglayiciHizSiniri("429"), SaglayiciHizSiniri("429", bekle=90), _analiz(_kisi()), _analiz())
+    beklemeler, mesajlar = [], []
+    sayac = yt.calistir(session, yil=2026, g=g, analizci=a, kayitlar=False, uyku=beklemeler.append,
+                        yaz=mesajlar.append, aralik=3.0,
+                        ogeler=lambda: [ArsivOgesi("sabah", "1", SABAH_URL), ArsivOgesi("sabah", "2", SABAH_URL + "2")])
+    assert sayac.yeni == 1 and sayac.haber == 2 and not sayac.mesajlar
+    hiz = [b for b in beklemeler if b >= 30]
+    assert hiz == [30, 90]  # ilk 30 sn, sonra Retry-After (90) uygulanır
+    assert all(0 < b <= 3.0 for b in beklemeler if b < 30)  # çağrılar arası aralık
+    assert any("istek sınırı" in m for m in mesajlar)
+
+
+def test_nvidia_istemcisi_sdk_tekrari_kapali():
+    from app.analiz_saglayicilari import NvidiaAnalizci
+
+    assert NvidiaAnalizci(["m"], api_anahtari="x").istemci.max_retries == 0
+
+
+# --- internette kişi araması (1. adım) ------------------------------------------------------------------
+from urllib.parse import quote_plus  # noqa: E402
+
+from app.kaynaklar import arama  # noqa: E402
+
+AA_URL = "https://www.aa.com.tr/tr/gundem/sehit-ali-kaya/4100001"
+
+
+def _bing(sorgu, *ogeler):
+    items = "".join(
+        f"<item><title>{b}</title><link>http://www.bing.com/news/apiclick.aspx?ref=FexRss&amp;url={quote_plus(u)}"
+        f"&amp;mkt=tr-tr</link><description>{o}</description><pubDate>{t}</pubDate>"
+        f"<News:Source>AA</News:Source></item>" for b, u, o, t in ogeler)
+    xml = f'<?xml version="1.0"?><rss xmlns:News="https://www.bing.com/news/search?q=x" version="2.0"><channel>{items}</channel></rss>'
+    return {arama.BING_RSS.format(q=quote_plus(sorgu)): xml}
+
+
+def _web_makale(baslik, metin, yayin="2026-03-25T10:00:00+03:00"):
+    return (f'<html><head><script type="application/ld+json">{{"@type":"NewsArticle","headline":"{baslik}",'
+            f'"datePublished":"{yayin}","articleBody":"{metin}"}}</script></head><body></body></html>')
+
+
+def test_bing_adresi_cozulur_ve_dogrudan_adres_kabul_edilir():
+    assert arama.bing_adresi("http://www.bing.com/news/apiclick.aspx?url=https%3a%2f%2fa.com%2fx&c=1") == "https://a.com/x"
+    assert arama.bing_adresi("http://www.bing.com/news/apiclick.aspx?url=javascript%3aalert(1)") is None
+    assert arama.bing_adresi("https://b.com/y") == "https://b.com/y"
+
+
+def test_eksik_kayit_internette_aranir_tum_bos_alanlar_dolar_kaynak_eklenir(session, sehit_ekle):
+    sehit = sehit_ekle(ad="Ali", soyad="Kaya", sehadet_tarihi=None, tarih_hassasiyeti="yil", yil=2026,
+                       gorev=None, kurum=None, memleket=None)
+    sayfalar = {**_bing('"Ali KAYA" şehit',
+                        ("Şehit Ali Kaya toprağa verildi", AA_URL, "Ali Kaya şehit oldu", "Wed, 25 Mar 2026 10:00:00 GMT"),
+                        ("Başka haber", "https://x.com/y", "Veli Demir", "Wed, 25 Mar 2026 10:00:00 GMT")),
+                AA_URL: _web_makale("Şehit Ali Kaya", "Piyade Uzman Çavuş Ali Kaya Çukurca'da şehit oldu.")}
+    a = SahteAnalizci(_analiz(_kisi(baba_adi="Hasan", dogum_yili=1999)))
+    g = SahteGetirici(sayfalar)
+    sayac, mesajlar = _calistir(session, g, a)
+    session.refresh(sehit)
+    assert sayac.aranan == 1 and sayac.dolduruldu == 1
+    assert yt.eksik_alanlar(sehit) == []
+    assert (sehit.baba_adi, sehit.dogum_yili, sehit.memleket) == ("Hasan", 1999, "Sivas")
+    assert "https://x.com/y" not in g.istenen  # soyadı geçmeyen sonuç okunmaz
+    assert "Piyade Uzman Çavuş Ali Kaya" in a.cagrilar[0][1]
+    web = [k for k in sehit.kaynaklar if k.kaynak_kodu == yt.WEB_KAYNAK_KODU]
+    assert [k.url for k in web] == [AA_URL]
+    assert any("dolduruldu" in m for m in mesajlar)
+
+
+def test_ad_soyadi_tutmayan_kisi_ve_adas_doldurmaz(session, sehit_ekle):
+    sehit = sehit_ekle(ad="Ali", soyad="Kaya", sehadet_tarihi=None, tarih_hassasiyeti="yil", yil=2026)
+    sayfalar = {**_bing('"Ali KAYA" şehit', ("Şehit Ali Kaya", AA_URL, "Ali Kaya", "Wed, 25 Mar 2026 10:00:00 GMT")),
+                AA_URL: _web_makale("Şehit", "Ali Kaya şehit oldu.")}
+    # model başka birini döndürdü: hiçbir şey yazılmaz
+    sayac, _ = _calistir(session, SahteGetirici(sayfalar), SahteAnalizci(_analiz(_kisi(ad="Veli"))))
+    session.refresh(sehit)
+    assert sayac.dolduruldu == 0 and sehit.gorev is None and sayac.bulunamadi == 1
+    # adaş: aynı ad soyad, başka yılda şehit
+    sayac, _ = _calistir(session, SahteGetirici(sayfalar), SahteAnalizci(_analiz(_kisi(sehadet_tarihi="2016-07-15"))),
+                         bastan=True)
+    session.refresh(sehit)
+    assert sehit.gorev is None and "2016 yılında şehit olan biri" in sehit.inceleme_notu
+
+
+def test_soyadsiz_kayit_aranmaz_isim_eksik_notu_alir(session, sehit_ekle):
+    sehit = sehit_ekle(ad="Mehmet", soyad=None, sehadet_tarihi=date(2026, 5, 5))
+    a = SahteAnalizci()
+    g = SahteGetirici({})
+    sayac, _ = _calistir(session, g, a)
+    session.refresh(sehit)
+    assert sehit.inceleme_notu == yt.ISIM_EKSIK_NOTU and a.cagrilar == [] and g.istenen == []
+
+
+def test_once_kayitlar_sonra_haberler(session, sehit_ekle):
+    sehit_ekle(ad="Ali", soyad="Kaya", sehadet_tarihi=None, tarih_hassasiyeti="yil", yil=2026)
+    sayfalar = {**_bing('"Ali KAYA" şehit', ("Şehit Ali Kaya", AA_URL, "Ali Kaya", "Wed, 25 Mar 2026 10:00:00 GMT")),
+                AA_URL: _web_makale("Şehit", "Ali Kaya şehit oldu."),
+                SABAH_URL: _makale_html("Askeri araç devrildi", "Veli Şahin şehit oldu.")}
+    a = SahteAnalizci(_analiz(_kisi()), _analiz(_kisi(ad="Veli", soyad="Şahin")))
+    sayac, mesajlar = _calistir(session, SahteGetirici(sayfalar), a, [ArsivOgesi("sabah", "u:1", SABAH_URL)])
+    assert "hakkında bulunan haberler" in a.cagrilar[0][0] and a.cagrilar[1][0] == "Askeri araç devrildi"
+    assert mesajlar[0].startswith("1/2") and any(m.startswith("2/2") for m in mesajlar)
+    assert sayac.yeni == 1 and sayac.dolduruldu == 1

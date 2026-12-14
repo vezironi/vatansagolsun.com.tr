@@ -25,7 +25,9 @@ class Getirici:
         uyku: Callable[[float], None] = time.sleep,
         saat: Callable[[], float] = time.monotonic,
         izinler: list[str] | None = None,
+        yeniden_deneme: tuple[float, ...] = YENIDEN_DENEME_BEKLEMELERI,
     ) -> None:
+        self._yeniden_deneme = tuple(yeniden_deneme)
         ayarlar = get_settings()
         self._araligi = ayarlar.istek_araligi_sn if araligi_sn is None else araligi_sn
         self._izinler = list(ayarlar.kaynak_izinleri if izinler is None else izinler)
@@ -94,7 +96,7 @@ class Getirici:
 
         Yeniden denemeye değmeyen yanıtlar (2xx-4xx, 429 hariç) çağırana döner.
         """
-        for bekleme in (*YENIDEN_DENEME_BEKLEMELERI, None):
+        for bekleme in (*self._yeniden_deneme, None):
             self._hiz_bekle(urlsplit(url).netloc)
             try:
                 yanit = self._istemci.request(yontem, url, **kw)
@@ -105,7 +107,7 @@ class Getirici:
                     return yanit
                 neden = f"HTTP {yanit.status_code}"
             if bekleme is None:
-                raise KaynakHatasi(f"{url} {len(YENIDEN_DENEME_BEKLEMELERI)} yeniden denemeden sonra alınamadı ({neden})")
+                raise KaynakHatasi(f"{url} {len(self._yeniden_deneme)} yeniden denemeden sonra alınamadı ({neden})")
             self._uyku(bekleme)
         raise AssertionError("ulaşılamaz")  # pragma: no cover
 
