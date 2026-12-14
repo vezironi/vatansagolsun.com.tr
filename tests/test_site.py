@@ -209,6 +209,20 @@ def test_anma_bandi_panelde_de_var(client):
     assert h.index('class="bant"') < h.index('<header class="ust pn-ust">')
 
 
+def test_footer_sosyal_baglantilar(client, monkeypatch):
+    from app.config import get_settings
+
+    h = client.get("/hakkinda").text
+    assert 'class="alt-sosyal"' in h and 'href="https://github.com/vezironi/vatansagolsun.com.tr"' in h
+    assert 'aria-label="GitHub"' in h and "Kaynak kodu (GitHub)" in h and 'aria-label="Instagram"' not in h
+    monkeypatch.setattr(get_settings(), "instagram_url", "https://instagram.com/ornek")
+    monkeypatch.setattr(get_settings(), "github_url", "")
+    h = client.get("/hakkinda").text
+    assert 'aria-label="Instagram"' in h and 'href="https://instagram.com/ornek"' in h and "GitHub" not in h
+    # Yıl Dönümleri sayfasının kendi "ay" değişkeni footer'dan etkilenmez
+    assert '<option value="3" selected>' in client.get("/yil-donumleri", params={"gun": 1, "ay": 3}).text
+
+
 def test_bannerlar_sayfasi_ve_menu(client):
     h = client.get("/").text
     assert '<a href="/bannerlar">Bannerlar</a>' in h

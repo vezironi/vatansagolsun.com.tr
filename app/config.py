@@ -36,6 +36,14 @@ class Settings(BaseSettings):
     muzik_dosyasi: str = "/public/kolaydegildir.mp3"  # proje kökündeki public/ klasörü /public altında sunulur
     muzik_basligi: str = "Duman — Kolay Değildir"
     muzik_baslangic_sesi: float = 0.4  # 0–1; ziyaretçi değiştirince tarayıcıda hatırlanır
+    # Footer'daki bağlantılar: yalnızca dolu olanlar görünür
+    github_url: str = "https://github.com/vezironi/vatansagolsun.com.tr"
+    x_url: str = ""
+    instagram_url: str = ""
+    youtube_url: str = ""
+    linkedin_url: str = ""
+    discord_url: str = ""
+    web_url: str = ""  # kişisel site
 
 
 @lru_cache
