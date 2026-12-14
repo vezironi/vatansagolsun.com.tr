@@ -12,17 +12,39 @@
 </head>
 <body class="panel">
 {% include "_bant.html" %}
-<header>
-  <div class="wrap">
-    <a class="logo" href="/panel">VATAN<b>SAĞOLSUN</b> · Panel</a>
+<header class="ust pn-ust">
+  <div class="wrap pn-ust-ic">
+    <a class="marka" href="/panel" aria-label="Yönetim paneli">
+      <svg class="marka-ay" viewBox="225 200 565 400" aria-hidden="true" focusable="false">
+        <mask id="pn-hilal"><rect x="225" y="200" width="565" height="400" fill="#fff"/><circle cx="475" cy="400" r="160" fill="#000"/></mask>
+        <circle cx="425" cy="400" r="200" fill="currentColor" mask="url(#pn-hilal)"/>
+        <polygon fill="currentColor" points="583.334,400 764.235,458.779 652.431,304.894 652.431,495.106 764.235,341.221"/>
+      </svg>
+      <span class="marka-ayrac" aria-hidden="true"></span>
+      <span class="marka-yazi"><b>VATAN SAĞ OLSUN</b><small>Yönetim paneli</small></span>
+    </a>
     {% if kullanici %}
-    <form method="post" action="/panel/cikis" class="cikis">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <button type="submit">Çıkış</button>
-    </form>
+    <div class="pn-ust-sag">
+      <a class="pn-site" href="/" target="_blank" rel="noopener">Siteyi aç
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></a>
+      <span class="pn-kullanici" title="Oturum açık"><span class="pn-avatar" aria-hidden="true">{{ kullanici[:1] | upper }}</span>{{ kullanici }}</span>
+      <form method="post" action="/panel/cikis" class="cikis">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button type="submit" class="ikincil">Çıkış</button>
+      </form>
+    </div>
     {% endif %}
   </div>
 </header>
-<main class="wrap">{% block icerik %}{% endblock %}</main>
+{% if kullanici %}
+<div class="wrap pn-duzen">
+  <aside class="pn-yan">{% include "panel/_sekmeler.html" %}</aside>
+  <main class="pn-ana">
+{% else %}
+<main class="wrap pn-tek">
+{% endif %}
+{% block icerik %}{% endblock %}
+</main>
+{% if kullanici %}</div>{% endif %}
 </body>
 </html>

@@ -9,7 +9,48 @@ def test_ana_sayfa_bugun_kutusu_ve_sayac(client, sehit_ekle, monkeypatch):
     h = client.get("/").text
     assert "Bugün, 23 Ekim" in h and "Hasan TEKİN" in h and "15. yıl dönümü" in h
     assert 'data-hedef' not in h  # sayılar animasyonsuz, doğrudan yazılır
-    assert h.index("Bugün, 23 Ekim") < h.index("Toplam Şehit")
+    # istatistik şeridi kapakta (Bugün kutusunun üstünde), yıl seçici Bugün kutusunun altında
+    assert h.index("Arşiv Kaydı") < h.index("Bugün, 23 Ekim") < h.index('id="yillar"')
+
+
+def test_yil_ciplerinde_kayit_sayilari(client, sehit_ekle, monkeypatch):
+    _sabit_gun(monkeypatch)
+    sehit_ekle(ad="Ali", soyad="Kaya", sehadet_tarihi=date(2026, 2, 2))
+    sehit_ekle(ad="Veli", soyad="Şahin", sehadet_tarihi=date(2016, 2, 2))
+    sehit_ekle(ad="Can", soyad="Şahin", sehadet_tarihi=date(2016, 5, 5))
+    sehit_ekle(ad="Mehmet", soyad=None, tarih_hassasiyeti="yil", sehadet_tarihi=None, yil=1915)
+    sehit_ekle(ad="Gizli", soyad="Kayit", sehadet_tarihi=date(2016, 1, 1), durum="onay_bekliyor")
+
+    def cip(h, yil):
+        bas = h.rindex("<a ", 0, h.index(f'data-yil="{yil}"'))
+        return h[bas:h.index("</a>", bas)]
+
+    h = client.get("/").text
+    assert 'class="yil-cip on' in cip(h, "2026") and ">1<" in cip(h, "2026")
+    assert ">2<" in cip(h, "2016")             # onay bekleyen sayılmaz
+    assert ">1<" in cip(h, "2000-oncesi") and ">4<" in cip(h, "tumu")
+    assert " bos" in cip(h, "2020") and ">0<" in cip(h, "2020")
+    assert h.index('data-yil="tumu"') < h.index('data-yil="2026"') < h.index('data-yil="2000-oncesi"')
+
+    h = client.get("/", params={"yil": "tumu", "q": "sahin"}).text  # sayılar aramaya göre
+    assert ">2<" in cip(h, "tumu") and ">2<" in cip(h, "2016") and ">0<" in cip(h, "2026")
+    assert 'class="yil-cip on' in cip(h, "tumu") and "q=sahin" in cip(h, "2016")
+
+def test_yil_donumu_karti_fotograf_tarih_ve_yer(client, sehit_ekle, monkeypatch):
+    _sabit_gun(monkeypatch)
+    a = sehit_ekle(ad="Hasan", soyad="Tekin", gorev="Polis Memuru", memleket="Sivas", sehadet_yeri="Diyarbakır",
+                   fotograf_url="https://ornek.org/hasan.jpg", sehadet_tarihi=date(2011, 10, 23))
+    b = sehit_ekle(ad="Veli", soyad="Kara", memleket="Van", sehadet_tarihi=date(2016, 10, 23))
+    h = client.get("/").text
+    assert f'<a class="tcard" href="{a.url}" data-id="{a.id}">' in h
+    assert '<img src="https://ornek.org/hasan.jpg"' in h and "23 Ekim 2011" in h
+    assert "Diyarbakır" in h  # şehadet yeri memleketten önce gelir
+    kart_b = h[h.index(f'data-id="{b.id}"'):]
+    assert 'class="tcard-foto yok"' in kart_b[:200] and "Van" in kart_b and "10. yıl dönümü" in kart_b
+    # yıl dönümleri sayfasında da aynı kartlar
+    h = client.get("/yil-donumleri", params={"gun": 23, "ay": 10}).text
+    assert f'href="{a.url}"' in h and "23 Ekim 2011" in h
+
 
 def test_bugun_kutusu_bossa_gizli(client, sehit_ekle, monkeypatch):
     _sabit_gun(monkeypatch)
@@ -98,6 +139,21 @@ def test_yil_donumleri_sayfasi(client, sehit_ekle):
     assert client.get("/yil-donumleri", params={"ay": "9" * 50, "gun": "١"}).status_code == 200
 
 
+def test_yil_donumleri_tarih_cubugu(client, monkeypatch):
+    _sabit_gun(monkeypatch)  # bugün 23 Ekim
+    h = client.get("/yil-donumleri").text
+    assert 'href="/yil-donumleri?gun=22&amp;ay=10"' in h and 'href="/yil-donumleri?gun=24&amp;ay=10"' in h
+    assert "data-otomatik" in h and "Bugüne dön" not in h  # zaten bugündeyken kısayol yok
+    # ay değişince olmayan gün ayın son gününe çekilir (2000 artık yıl: 29 Şubat geçerli)
+    h = client.get("/yil-donumleri", params={"gun": 31, "ay": 2}).text
+    assert '<option value="29" selected>' in h and "Bugüne dön" in h
+    assert 'href="/yil-donumleri?gun=1&amp;ay=3"' in h
+    # yıl sınırında önceki/sonraki gün sarar
+    h = client.get("/yil-donumleri", params={"gun": 1, "ay": 1}).text
+    assert 'href="/yil-donumleri?gun=31&amp;ay=12"' in h and 'href="/yil-donumleri?gun=2&amp;ay=1"' in h
+    assert "2000 sonrası kayıtlı yıl dönümü yok" in h
+
+
 def test_hakkinda(client):
     h = client.get("/hakkinda").text
     assert "sehitlerimiz.org.tr — Türkiye Şehit Arşivi" in h and "resmî toplam değildir" in h
@@ -122,6 +178,16 @@ def test_bildir_uzun_ve_sehit_id(client, session, sehit_ekle):
     assert [b.sehit_id for b in session.query(Bildirim).order_by(Bildirim.id)] == [s.id, None]
 
 
+def test_bildir_kayit_karti_ve_tesekkur(client, sehit_ekle):
+    s = sehit_ekle(ad="Ali", soyad="Kaya", gorev="Er", memleket="Sivas", sehadet_tarihi=date(2016, 2, 2))
+    h = client.get("/bildir", params={"sehit": s.id}).text
+    assert 'class="bd-kayit"' in h and "Ali KAYA" in h and "Er · 2 Şubat 2016 · Sivas" in h
+    assert 'class="bd-kayit"' not in client.get("/bildir").text
+    t = client.post("/bildir", data={"mesaj": "Tarih yanlış", "sehit": str(s.id)}).text
+    assert "Teşekkürler" in t and f'href="{s.url}">Kayda dön' in t
+    assert "Kayda dön" not in client.post("/bildir", data={"mesaj": "Genel not"}).text
+
+
 def test_bildir_hiz_siniri(client):
     kodlar = [client.post("/bildir", data={"mesaj": "x"}).status_code for _ in range(6)]
     assert kodlar[:5] == [200] * 5 and kodlar[5] == 429
@@ -134,13 +200,13 @@ def test_hakkinda_iletisim(client):
 def test_anma_bandi_navbarin_ustunde(client):
     h = client.get("/hakkinda").text
     assert 'class="bant"' in h and "Şehitlerimizi rahmet, minnet ve saygıyla anıyoruz" in h
-    assert h.index('class="bant"') < h.index("<header>")
+    assert h.index('class="bant"') < h.index('<header class="ust">')
     assert h.count('class="ay-yildiz') == 2 and 'class="ay-yildiz ters"' in h
 
 
 def test_anma_bandi_panelde_de_var(client):
     h = client.get("/panel/giris").text
-    assert h.index('class="bant"') < h.index("<header>")
+    assert h.index('class="bant"') < h.index('<header class="ust pn-ust">')
 
 
 def test_bannerlar_sayfasi_ve_menu(client):
@@ -156,6 +222,8 @@ def test_bannerlar_sayfasi_ve_menu(client):
         assert f">{ad}</button>" in t, ad
     assert "&lt;div role=&#34;note&#34;" in t or "&lt;div role=&quot;note&quot;" in t  # kod kaçışlı gösterilir
     assert "http://testserver/bant.js" in t
+    assert "/static/vurgu.js" in t and 'data-dil="react"' in t and 'data-dil="angular"' in t  # kod renklendirme
+    assert client.get("/static/vurgu.js").status_code == 200
 
 
 def test_bant_js_servis(client):
@@ -267,6 +335,20 @@ def test_sehit_sayfasi_fotograf_yer_ve_olay(client, sehit_ekle):
     assert "Çatışmada &lt;b&gt;şehit&lt;/b&gt; oldu." in h
 
 
+def test_sehit_sayfasi_kutucuklar_ve_ayni_gun(client, sehit_ekle, monkeypatch):
+    _sabit_gun(monkeypatch)  # bugün 23 Ekim 2026
+    a = sehit_ekle(ad="Ali", soyad="Kaya", gorev="Er", kurum="Kara Kuvvetleri", memleket="Sivas",
+                   sehadet_tarihi=date(2016, 10, 23))
+    b = sehit_ekle(ad="Veli", soyad="Er", sehadet_tarihi=date(2011, 10, 23))
+    sehit_ekle(ad="Başka", soyad="Gün", sehadet_tarihi=date(2011, 5, 5))
+    h = client.get(a.url).text
+    assert "Bugün şehadetinin 10. yıl dönümü" in h and "23 Ekim 2016" in h
+    assert "<dt>Görev</dt><dd>Er</dd>" in h and "<dt>Kurum</dt><dd>Kara Kuvvetleri</dd>" in h
+    assert "Aynı gün şehit düşenler · 23 Ekim" in h and f'href="{b.url}"' in h
+    assert f'class="tcard" href="{a.url}"' not in h and "Başka GÜN" not in h  # kendisi ve başka gün yok
+    assert f'href="/bildir?sehit={a.id}"' in h and "sh-paylas" in h
+
+
 def test_sehit_sayfasi_ayrinti_yoksa_bolum_yok(client, sehit_ekle):
     h = client.get(sehit_ekle().url).text
     assert 'class="foto"' not in h and "Şehadeti" not in h and "Şehadet yeri" not in h
@@ -277,12 +359,23 @@ def test_ana_sayfa_modalinda_fotograf_ve_olay_alani(client):
     assert 'id="m-foto"' in h and 'id="m-olay"' in h
 
 
-def test_canli_arama_kancalari_ve_temizle_dugmesi(client):
+def test_yerinde_yenileme_kancalari_ve_arama_etiketi(client, sehit_ekle, monkeypatch):
+    _sabit_gun(monkeypatch)
     h = client.get("/").text
     assert 'id="yillar"' in h and 'id="sayim"' in h and 'id="sonuclar"' in h
-    assert 'class="ara-temizle" type="button" aria-label="Aramayı temizle" hidden' in h
-    h = client.get("/", params={"q": "ahmet"}).text
-    assert 'aria-label="Aramayı temizle">' in h  # arama varken temizle düğmesi görünür
+    assert 'class="arama-cip"' not in h and 'name="q"' not in h  # sayfa içi arama kutusu yok
+    h = client.get("/", params={"yil": "tumu", "q": "ahmet"}).text
+    assert 'class="arama-cip" href="/?yil=tumu"' in h and "ahmet" in h  # etiket aramayı kaldırır
+
+
+def test_tablo_satiri_rozet_baglanti_ve_yil_farki(client, sehit_ekle, monkeypatch):
+    _sabit_gun(monkeypatch)
+    k = sehit_ekle(ad="Ali", soyad="Kaya", memleket="Sivas", sehadet_tarihi=date(2016, 2, 2))
+    sehit_ekle(ad="Veli", soyad="Şahin", sehadet_tarihi=date(2026, 3, 3))
+    h = client.get("/", params={"yil": "tumu"}).text
+    assert f'<a class="t-ad" href="{k.url}">Ali KAYA</a>' in h
+    assert "t-rozet" not in h and "Sivas" in h and "10 yıl önce" in h and "Bu yıl" in h
+    assert "Bu seçimde kayıt yok." in client.get("/", params={"yil": "2020"}).text
 
 
 def test_ozel_acilir_menu_betigi_her_sayfada(client):
@@ -306,5 +399,6 @@ def test_destek_karti_her_sayfada_ve_kapatma_dugmesi_yok(client, monkeypatch):
     assert 'class="destek"' in h and 'href="https://www.buymeacoffee.com/vezironidev"' in h
     assert "Sunucu masraflarına destek olun" in h and "Buy me a coffee" in h
     assert "destek-kapat" not in h
+    assert 'class="destek-ac" aria-expanded="false" aria-controls="destek-icerik"' in h and 'id="destek-icerik"' in h  # telefonda dokununca açılır
     monkeypatch.setattr(get_settings(), "destek_url", "")
     assert 'class="destek"' not in client.get("/hakkinda").text

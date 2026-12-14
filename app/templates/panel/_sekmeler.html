@@ -1,10 +1,29 @@
-<nav class="sekmeler">
-  <a href="/panel"{% if mod == "bekleyen" %} class="aktif"{% endif %}>Onay bekleyenler</a>
-  <a href="/panel/yayinda"{% if mod == "yayinda" %} class="aktif"{% endif %}>Yayındakiler</a>
-  <a href="/panel/eksikler"{% if mod == "eksik" %} class="aktif"{% endif %}>Eksik / Hatalı</a>
-  <a href="/panel/bildirimler"{% if mod == "bildirim" %} class="aktif"{% endif %}>Bildirimler</a>
-  <a href="/panel/toplayici"{% if mod == "toplayici" %} class="aktif"{% endif %}>Toplayıcı</a>
-  <a href="/panel/webhooklar"{% if mod == "webhook" %} class="aktif"{% endif %}>Webhooklar</a>
-  <a href="/panel/toplu"{% if mod == "toplu" %} class="aktif"{% endif %}>Toplu ekle</a>
-  <a href="/panel/sehit/yeni">Yeni kayıt</a>
+{% set menu = [
+  ("Kayıtlar", [
+    ("/panel", "bekleyen", "Onay bekleyenler", '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>'),
+    ("/panel/yayinda", "yayinda", "Yayındakiler", '<path d="m5 12.5 4.5 4.5L19 7.5"/>'),
+    ("/panel/eksikler", "eksik", "Eksik / Hatalı", '<path d="M12 4 2.8 19.5h18.4Z"/><path d="M12 10v4M12 17h.01"/>'),
+    ("/panel/sehit/yeni", "yeni", "Yeni kayıt", '<circle cx="12" cy="12" r="8.5"/><path d="M12 8v8M8 12h8"/>'),
+    ("/panel/toplu", "toplu", "Toplu ekle", '<rect x="4" y="4" width="16" height="16" rx="2.5"/><path d="M4 9.5h16M4 15h16M10 4v16"/>'),
+  ]),
+  ("İletişim", [
+    ("/panel/bildirimler", "bildirim", "Bildirimler", '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15Z"/><path d="M10 20.5h4"/>'),
+    ("/panel/webhooklar", "webhook", "Webhooklar", '<circle cx="6" cy="17" r="2.5"/><circle cx="18" cy="17" r="2.5"/><circle cx="12" cy="6" r="2.5"/><path d="M8.5 17h7M10.8 8.2l-3.6 6.6M13.2 8.2l3.6 6.6"/>'),
+  ]),
+  ("Sistem", [
+    ("/panel/toplayici", "toplayici", "Toplayıcı", '<path d="M4 6h16M4 12h10M4 18h6"/><circle cx="18" cy="16" r="3"/><path d="m20.2 18.2 1.8 1.8"/>'),
+    ("/panel/loglar", "log", "Loglar", '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>'),
+  ]),
+] %}
+<nav class="sekmeler pn-menu" aria-label="Panel menüsü">
+  {% for grup, ogeler in menu %}
+  <div class="pn-menu-grup">
+    <span class="pn-menu-baslik">{{ grup }}</span>
+    {% for href, kod, ad, ikon in ogeler %}
+    <a href="{{ href }}"{% if mod == kod %} class="aktif" aria-current="page"{% endif %}>
+      <svg viewBox="0 0 24 24" aria-hidden="true">{{ ikon | safe }}</svg><span>{{ ad }}</span>
+    </a>
+    {% endfor %}
+  </div>
+  {% endfor %}
 </nav>

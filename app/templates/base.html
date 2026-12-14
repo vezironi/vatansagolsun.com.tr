@@ -11,31 +11,102 @@
 </head>
 <body>
 {% include "_bant.html" %}
-<header>
-  <div class="wrap">
-    <a class="logo" href="/">VATAN<b>SAĞOLSUN</b></a>
-    <button class="menu-dugme" type="button" aria-label="Menü" aria-expanded="false" aria-controls="ana-menu">
-      <svg viewBox="0 0 20 14" aria-hidden="true"><path d="M0 1h20M0 7h20M0 13h20" stroke="currentColor" stroke-width="2"/></svg>
-    </button>
-    <nav id="ana-menu"><a href="/#ara">Ara</a><a href="/yil-donumleri">Yıl Dönümleri</a><a href="/bannerlar">Bannerlar</a><a href="/webhooks">Webhooks</a><a href="/hakkinda">Hakkında</a><a href="/api/belgeler">API</a></nav>
+{% set yol = request.url.path if request is defined else "" %}
+<header class="ust">
+  <div class="wrap ust-ic">
+    <a class="marka" href="/" aria-label="Vatan Sağ Olsun, ana sayfa">
+      <svg class="marka-ay" viewBox="225 200 565 400" aria-hidden="true" focusable="false">
+        <mask id="marka-hilal"><rect x="225" y="200" width="565" height="400" fill="#fff"/><circle cx="475" cy="400" r="160" fill="#000"/></mask>
+        <circle cx="425" cy="400" r="200" fill="currentColor" mask="url(#marka-hilal)"/>
+        <polygon fill="currentColor" points="583.334,400 764.235,458.779 652.431,304.894 652.431,495.106 764.235,341.221"/>
+      </svg>
+      <span class="marka-ayrac" aria-hidden="true"></span>
+      <span class="marka-yazi"><b>VATAN SAĞ OLSUN</b><small>Şehitlerimizi Unutmadık</small></span>
+    </a>
+    <nav id="ana-menu" class="ust-menu" aria-label="Ana menü">
+      {% for href, ad in [("/", "Ana Sayfa"), ("/yil-donumleri", "Yıl Dönümleri"), ("/bannerlar", "Bannerlar"), ("/webhooks", "Webhooks"), ("/hakkinda", "Hakkında")] %}
+      <a href="{{ href }}"{% if yol == href or (href != "/" and yol.startswith(href)) %} class="on" aria-current="page"{% endif %}>{{ ad }}</a>
+      {% endfor %}
+    </nav>
+    <div class="ust-sag">
+      <button class="ara-tetik" type="button" aria-label="Şehit ara" aria-haspopup="dialog" aria-controls="komut" aria-keyshortcuts="Control+K Meta+K /">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+        <span class="ara-tetik-yazi">Şehit ara…</span>
+        <kbd class="ara-tetik-kisa">Ctrl K</kbd>
+      </button>
+      <button class="menu-dugme" type="button" aria-label="Menü" aria-expanded="false" aria-controls="ana-menu">
+        <svg viewBox="0 0 20 14" aria-hidden="true"><path d="M0 1h20M0 7h20M0 13h20" stroke="currentColor" stroke-width="2"/></svg>
+      </button>
+    </div>
   </div>
 </header>
 
+<div class="komut" id="komut" hidden>
+  <div class="komut-perde" data-kapat></div>
+  <div class="komut-pencere" role="dialog" aria-modal="true" aria-label="Arama">
+    <div class="komut-kutu">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <input type="text" placeholder="Şehit adı, il, görev ya da sayfa ara…" aria-label="Tüm yıllarda şehit ve sayfa ara" autocomplete="off" spellcheck="false"
+             role="combobox" aria-expanded="true" aria-controls="komut-liste" aria-autocomplete="list">
+      <kbd class="komut-esc" data-kapat>Esc</kbd>
+    </div>
+    <div class="komut-liste" id="komut-liste" role="listbox" aria-label="Sonuçlar"></div>
+    <p class="komut-durum" aria-live="polite"></p>
+    <div class="komut-alt" aria-hidden="true">
+      <span><kbd>↑</kbd><kbd>↓</kbd> gezin</span><span><kbd>Enter</kbd> aç</span><span><kbd>Esc</kbd> kapat</span>
+    </div>
+  </div>
+</div>
+
 {% block icerik %}{% endblock %}
 
-<footer>
-  <div class="wrap cols">
-    <div>
-      <p><b class="strong">vatansagolsun</b> — Türk askerleri, polisleri, öğretmenleri ve görev başında hayatını kaybeden tüm şehitlerimiz için dijital bir anıt.</p>
-      <p>Geçmiş kayıtlar kamuya açık resmî kaynaklardan derlenmiştir. Yeni kayıtlar MSB açıklamaları ve haber kaynaklarından toplanır, yayından önce elle doğrulanır.</p>
-      <p>Buradaki sayılar arşivimizdeki kayıt sayısıdır, resmî toplam değildir.</p>
-      <p>Hatalı ya da eksik bir kayıt mı gördünüz? <a class="ul" href="/bildir">Hatalı kayıt bildir</a>.</p>
+{% set destek_adresi = ayarlar().destek_url %}
+<footer class="alt">
+  <div class="wrap">
+    <div class="alt-ust">
+      <div class="alt-marka-sutun">
+        <a class="marka" href="/" aria-label="Vatan Sağ Olsun, ana sayfa">
+          <svg class="marka-ay" viewBox="225 200 565 400" aria-hidden="true" focusable="false">
+            <mask id="alt-hilal"><rect x="225" y="200" width="565" height="400" fill="#fff"/><circle cx="475" cy="400" r="160" fill="#000"/></mask>
+            <circle cx="425" cy="400" r="200" fill="currentColor" mask="url(#alt-hilal)"/>
+            <polygon fill="currentColor" points="583.334,400 764.235,458.779 652.431,304.894 652.431,495.106 764.235,341.221"/>
+          </svg>
+          <span class="marka-ayrac" aria-hidden="true"></span>
+          <span class="marka-yazi"><b>VATAN SAĞ OLSUN</b><small>Şehitlerimizi Unutmadık</small></span>
+        </a>
+        <p class="alt-aciklama">Türk askerleri, polisleri, jandarmaları, korucuları, öğretmenleri ve görev başında hayatını kaybeden tüm şehitlerimiz için dijital bir anıt.</p>
+        <p class="alt-soz">“Şehitler ölmez, vatan bölünmez.”</p>
+      </div>
+      <nav class="alt-sutun" aria-label="Site">
+        <h3>Site</h3>
+        <a href="/">Ana Sayfa</a>
+        <a href="/yil-donumleri">Yıl Dönümleri</a>
+        <a href="/bannerlar">Bannerlar</a>
+        <a href="/webhooks">Webhooks</a>
+        <a href="/hakkinda">Hakkında</a>
+      </nav>
+      <nav class="alt-sutun" aria-label="Katkı">
+        <h3>Katkı</h3>
+        <a href="/bildir">Hatalı kayıt bildir</a>
+        <a href="/bannerlar">Sitene anma bannerı ekle</a>
+        <a href="/webhooks">Discord'a bildirim al</a>
+        {% if destek_adresi %}<a href="{{ destek_adresi }}" target="_blank" rel="noopener noreferrer">Sunucuya destek ol</a>{% endif %}
+      </nav>
+      <div class="alt-sutun">
+        <h3>Açık API</h3>
+        <a href="/api/belgeler">API belgeleri</a>
+        <code>GET /api/istatistik</code>
+        <code>GET /api/sehitler?yil=2026&amp;sayfa=1</code>
+        <code>GET /api/bugun</code>
+      </div>
     </div>
-    <div>
-      <p class="strong">Açık API</p>
-      <p><code>GET /api/istatistik</code></p>
-      <p><code>GET /api/sehitler?yil=2026&amp;sayfa=1</code></p>
-      <p><code>GET /api/bugun</code></p>
+    <p class="alt-not">
+      Geçmiş kayıtlar kamuya açık resmî kaynaklardan derlenmiştir. Yeni kayıtlar MSB açıklamaları ve haber kaynaklarından toplanır, yayından önce elle doğrulanır.
+      Buradaki sayılar arşivimizdeki kayıt sayısıdır, resmî toplam değildir.
+    </p>
+    <div class="alt-dip">
+      <span>© {{ bugun().year if bugun is defined else "" }} Vatan Sağ Olsun</span>
+      <span>Şehitlerimizi rahmet, minnet ve saygıyla anıyoruz.</span>
     </div>
   </div>
 </footer>

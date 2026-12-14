@@ -2,93 +2,140 @@
 {% block baslik %}Webhooks — vatansagolsun{% endblock %}
 {% block meta %}<meta name="description" content="Yeni bir şehidimiz yayına alındığında Discord kanalınıza ya da kendi sunucunuza otomatik bildirim gelsin.">{% endblock %}
 {% block icerik %}
-<div class="wrap page prose">
-  <h1 class="ptitle">Webhooks</h1>
-  <p>Yeni bir şehidimiz yayına alındığında <b>Discord kanalınıza</b> ya da <b>kendi sunucunuza</b> otomatik bildirim gelsin. Adresinizi bırakın; kontrol edip onayladıktan sonra bildirimler başlar.</p>
-  <ul>
-    <li>Yalnızca <b>yeni şehitler</b> için bildirim gider: şehadeti son {{ yeni_gun }} gün içinde olan ve doğrulanıp yayına alınan kayıtlar. Geçmiş kayıtlar için bildirim gönderilmez.</li>
-    <li>Adres <b>Discord webhook</b> adresiyse mesaj, görseller ve bilgilerle birlikte hazır bir Discord kartı olarak gelir.</li>
-    <li>Başka bir adresse şehit bilgileri <b>JSON nesnesi</b> olarak gönderilir.</li>
-  </ul>
+<div class="wrap yd-ust">
+  <div class="yd-baslik">
+    <h1 class="ptitle">Webhooks</h1>
+    <p class="yd-aciklama">Yeni bir şehidimiz yayına alındığında Discord kanalınıza ya da kendi sunucunuza otomatik bildirim gelsin.</p>
+  </div>
+</div>
 
-  {% if silme_sonucu %}<p class="tamam" role="status">{{ silme_sonucu }}</p>{% endif %}
-  {% if hata %}<p class="err" role="alert">{{ hata }}</p>{% endif %}
-
-  <h2>Webhook ekle</h2>
-  <form class="bform" method="post" action="/webhooks">
-    <label>Webhook adresi
-      <input type="url" name="url" required maxlength="500" value="{{ form.url or '' }}" placeholder="https://discord.com/api/webhooks/…" autocomplete="off" spellcheck="false">
-    </label>
-    <label>Ad
-      <input type="text" name="ad" required maxlength="100" value="{{ form.ad or '' }}" placeholder="Örn. Sunucumuzun #duyurular kanalı">
-    </label>
-    <label>E-posta
-      <input type="email" name="eposta" required maxlength="200" value="{{ form.eposta or '' }}" placeholder="Webhook'unuzla ilgili bildirimler için" autocomplete="email">
-    </label>
-    <label>Discord sunucu davet bağlantısı (Discord webhook'ları için zorunlu)
-      <input type="text" name="davet" maxlength="100" value="{{ form.davet or '' }}" placeholder="https://discord.gg/…" autocomplete="off" spellcheck="false">
-    </label>
-    <button type="submit">Webhook ekle</button>
-  </form>
-  <p class="pnote">Discord'da: <b>Kanal ayarları → Entegrasyonlar → Webhook'lar → Yeni Webhook → Webhook URL'sini Kopyala</b>. Davet bağlantısı için sunucu adına tıklayıp <b>İnsanları Davet Et</b>'i seçin; onaylarken webhook'un o sunucuya ait olduğunu kontrol ediyoruz, bu yüzden süresi dolmayan bir bağlantı verin. Adres yalnızca <code>https://</code> olabilir; yerel ya da özel ağ adresleri kabul edilmez.</p>
-
-  <h2>Discord'da nasıl görünür?</h2>
-  <div class="dc" aria-label="Discord mesajı önizlemesi">
-    <img class="dc-avatar" src="/static/webhook/bayrak-ikon.png" alt="" width="40" height="40">
-    <div class="dc-govde">
-      <div class="dc-bas"><b>Vatan Sağ Olsun</b><span class="dc-bot">UYGULAMA</span><span class="dc-saat">Bugün 14:32</span></div>
-      <p class="dc-icerik"><b>Şehidimiz var.</b> Allah'tan rahmet, ailesine ve aziz milletimize başsağlığı diliyoruz.</p>
-      <div class="dc-embed">
-        <div class="dc-ust">
-          <div>
-            <div class="dc-yazar"><img src="/static/webhook/bayrak-ikon.png" alt="" width="24" height="24">Vatan Sağ Olsun</div>
-            <div class="dc-baslik">Piyade Uzman Çavuş Ahmet YILMAZ</div>
-            <p class="dc-aciklama">Örnek: Hakkâri'de terör örgütüne yönelik operasyonda şehit düştü.</p>
-            <div class="dc-alanlar">
-              <div><b>Şehadet tarihi</b>24.10.2026</div>
-              <div><b>Şehadet yeri</b>Hakkâri</div>
-              <div><b>Memleket</b>Sivas</div>
-              <div><b>Kurum</b>Türk Silahlı Kuvvetleri</div>
-            </div>
-          </div>
-          <div class="dc-kucuk" title="Küçük görsel"><span>Şehidin<br>fotoğrafı<br><small>(varsa)</small></span></div>
-        </div>
-        <img class="dc-buyuk" src="/static/webhook/bayrak-banner.png" alt="Türk bayrağı" width="1200" height="400">
-        <div class="dc-alt"><img src="/static/webhook/bayrak-ikon.png" alt="" width="20" height="20">Şehitlerimizi rahmet, minnet ve saygıyla anıyoruz · Vatan sağ olsun • Bugün 14:32</div>
-      </div>
+<div class="wrap wh">
+  <div class="bn-bilgi">
+    <div class="bn-bilgi-kutu">
+      <span class="bn-etiket guncel">Yalnızca yeni şehitler</span>
+      <p>Şehadeti son <b>{{ yeni_gun }} gün</b> içinde olan ve doğrulanıp yayına alınan kayıtlar için bildirim gider. Geçmiş kayıtlar gönderilmez.</p>
+    </div>
+    <div class="bn-bilgi-kutu">
+      <span class="bn-etiket">Discord</span>
+      <p>Adres bir <b>Discord webhook</b>'uysa mesaj; görseller ve bilgilerle birlikte hazır bir Discord kartı olarak gelir.</p>
+    </div>
+    <div class="bn-bilgi-kutu">
+      <span class="bn-etiket">Diğer adresler</span>
+      <p>Başka bir adrese şehit bilgileri <b>JSON</b> olarak, imzalı bir <b>POST</b> isteğiyle gönderilir.</p>
     </div>
   </div>
-  <details>
-    <summary>Discord'a giden gövde (JSON)</summary>
-    <pre><code>{{ ornekler.discord }}</code></pre>
-  </details>
 
-  <h2>Discord dışındaki adresler</h2>
-  <p>Şehit bilgileri <code>POST</code> isteğiyle, <code>application/json</code> olarak gönderilir. İstek başlıkları:</p>
-  <ul>
-    <li><code>{{ olay_basligi }}</code>: <code>yeni_sehit</code> ya da onay sırasındaki <code>deneme</code>.</li>
-    <li><code>{{ imza_basligi }}</code>: <code>sha256=…</code>. Gövdenin, size verilen <b>imza anahtarıyla</b> HMAC-SHA256 imzası. İsteğin gerçekten bizden geldiğini bununla doğrulayın.</li>
-  </ul>
-  <details open>
-    <summary>Örnek gövde</summary>
-    <pre><code>{{ ornekler.genel }}</code></pre>
-  </details>
-  <details>
-    <summary>İmzayı doğrulama (Python)</summary>
-    <pre><code>import hashlib, hmac
+  {% if silme_sonucu %}<p class="ileti ileti-tamam" role="status">{{ silme_sonucu }}</p>{% endif %}
+  {% if hata %}<p class="ileti ileti-hata" role="alert">{{ hata }}</p>{% endif %}
+
+  <div class="wh-izgara">
+    <section class="wh-kart" id="ekle" aria-labelledby="wh-ekle-baslik">
+      <h2 id="wh-ekle-baslik">Webhook ekle</h2>
+      <p class="wh-alt">Adresinizi bırakın; kontrol edip onayladıktan sonra bildirimler başlar.</p>
+      <form class="bform" method="post" action="/webhooks">
+        <label>Webhook adresi
+          <input type="url" name="url" required maxlength="500" value="{{ form.url or '' }}" placeholder="https://discord.com/api/webhooks/…" autocomplete="off" spellcheck="false">
+        </label>
+        <div class="bform-ikili">
+          <label>Ad
+            <input type="text" name="ad" required maxlength="100" value="{{ form.ad or '' }}" placeholder="Örn. #duyurular kanalı">
+          </label>
+          <label>E-posta
+            <input type="email" name="eposta" required maxlength="200" value="{{ form.eposta or '' }}" placeholder="Bildirimler için" autocomplete="email">
+          </label>
+        </div>
+        <label><span>Discord sunucu davet bağlantısı <span class="bform-not">Discord webhook'ları için zorunlu</span></span>
+          <input type="text" name="davet" maxlength="100" value="{{ form.davet or '' }}" placeholder="https://discord.gg/…" autocomplete="off" spellcheck="false">
+        </label>
+        <button type="submit">Webhook ekle</button>
+      </form>
+
+      <div class="wh-adimlar">
+        <h3>Discord'da adres nasıl alınır?</h3>
+        <ol>
+          <li><b>Kanal ayarları → Entegrasyonlar → Webhook'lar</b>'ı açın.</li>
+          <li><b>Yeni Webhook</b> oluşturup <b>Webhook URL'sini Kopyala</b>'ya basın.</li>
+          <li>Davet bağlantısı için sunucu adına tıklayıp <b>İnsanları Davet Et</b>'i seçin; <b>süresi dolmayan</b> bir bağlantı verin. Onaylarken webhook'un o sunucuya ait olduğunu kontrol ediyoruz.</li>
+        </ol>
+        <p>Adres yalnızca <code>https://</code> olabilir; yerel ya da özel ağ adresleri kabul edilmez.</p>
+      </div>
+    </section>
+
+    <section class="wh-kart wh-onizleme" aria-labelledby="wh-dc-baslik">
+      <h2 id="wh-dc-baslik">Discord'da nasıl görünür?</h2>
+      <p class="wh-alt">Yeni bir şehidimiz yayına alındığında kanalınıza gelecek mesaj.</p>
+      <div class="dc" aria-label="Discord mesajı önizlemesi">
+        <img class="dc-avatar" src="/static/webhook/bayrak-ikon.png" alt="" width="40" height="40">
+        <div class="dc-govde">
+          <div class="dc-bas"><b>Vatan Sağ Olsun</b><span class="dc-bot">UYGULAMA</span><span class="dc-saat">Bugün 14:32</span></div>
+          <p class="dc-icerik"><b>Şehidimiz var.</b> Allah'tan rahmet, ailesine ve aziz milletimize başsağlığı diliyoruz.</p>
+          <div class="dc-embed">
+            <div class="dc-ust">
+              <div>
+                <div class="dc-yazar"><img src="/static/webhook/bayrak-ikon.png" alt="" width="24" height="24">Vatan Sağ Olsun</div>
+                <div class="dc-baslik">Piyade Uzman Çavuş Ahmet YILMAZ</div>
+                <p class="dc-aciklama">Örnek: Hakkâri'de terör örgütüne yönelik operasyonda şehit düştü.</p>
+                <div class="dc-alanlar">
+                  <div><b>Şehadet tarihi</b>24.10.2026</div>
+                  <div><b>Şehadet yeri</b>Hakkâri</div>
+                  <div><b>Memleket</b>Sivas</div>
+                  <div><b>Kurum</b>Türk Silahlı Kuvvetleri</div>
+                </div>
+              </div>
+              <div class="dc-kucuk" title="Küçük görsel"><span>Şehidin<br>fotoğrafı<br><small>(varsa)</small></span></div>
+            </div>
+            <img class="dc-buyuk" src="/static/webhook/bayrak-banner.png" alt="Türk bayrağı" width="1200" height="400">
+            <div class="dc-alt"><img src="/static/webhook/bayrak-ikon.png" alt="" width="20" height="20">Şehitlerimizi rahmet, minnet ve saygıyla anıyoruz · Vatan sağ olsun • Bugün 14:32</div>
+          </div>
+        </div>
+      </div>
+      <details class="wh-ac">
+        <summary>Discord'a giden gövde (JSON)</summary>
+        <pre><code data-dil="json">{{ ornekler.discord }}</code></pre>
+      </details>
+    </section>
+  </div>
+
+  <section class="wh-kart" aria-labelledby="wh-gelistirici-baslik">
+    <h2 id="wh-gelistirici-baslik">Discord dışındaki adresler</h2>
+    <p class="wh-alt">Şehit bilgileri <code>POST</code> isteğiyle, <code>application/json</code> olarak gönderilir. İstek başlıkları:</p>
+    <div class="wh-basliklar">
+      <div class="wh-baslik-satir">
+        <code>{{ olay_basligi }}</code>
+        <span><code>yeni_sehit</code> ya da onay sırasındaki <code>deneme</code>.</span>
+      </div>
+      <div class="wh-baslik-satir">
+        <code>{{ imza_basligi }}</code>
+        <span><code>sha256=…</code> biçiminde, gövdenin size verilen <b>imza anahtarıyla</b> HMAC-SHA256 imzası. İsteğin gerçekten bizden geldiğini bununla doğrulayın.</span>
+      </div>
+    </div>
+    <details class="wh-ac" open>
+      <summary>Örnek gövde</summary>
+      <pre><code data-dil="json">{{ ornekler.genel }}</code></pre>
+    </details>
+    <details class="wh-ac">
+      <summary>İmzayı doğrulama (Python)</summary>
+      <pre><code data-dil="python">import hashlib, hmac
 
 def dogru_mu(govde: bytes, imza_basligi: str, anahtar: str) -> bool:
     beklenen = "sha256=" + hmac.new(anahtar.encode(), govde, hashlib.sha256).hexdigest()
     return hmac.compare_digest(beklenen, imza_basligi)</code></pre>
-  </details>
-  <p class="pnote">Örneklerdeki kayıt uydurmadır. Art arda {{ hata_siniri }} kez ulaşılamayan ya da Discord'da silinmiş webhooklar kendiliğinden kapatılır.</p>
+    </details>
+    <p class="pnote">Örneklerdeki kayıt uydurmadır. Art arda {{ hata_siniri }} kez ulaşılamayan ya da Discord'da silinmiş webhooklar kendiliğinden kapatılır.</p>
+  </section>
 
-  <h2>Webhook sil</h2>
-  <form class="bform" method="post" action="/webhooks/sil">
-    <label>Silme anahtarı
-      <input type="text" name="anahtar" required maxlength="100" autocomplete="off" spellcheck="false" placeholder="Webhook eklediğinizde verilen anahtar">
-    </label>
-    <button type="submit">Sil</button>
-  </form>
+  <section class="wh-kart wh-sil" aria-labelledby="wh-sil-baslik">
+    <div>
+      <h2 id="wh-sil-baslik">Webhook sil</h2>
+      <p class="wh-alt">Webhook eklediğinizde size verilen silme anahtarını girin.</p>
+    </div>
+    <form class="bform bform-satir" method="post" action="/webhooks/sil">
+      <label><span class="gorsel-gizli">Silme anahtarı</span>
+        <input type="text" name="anahtar" required maxlength="100" autocomplete="off" spellcheck="false" placeholder="Silme anahtarı">
+      </label>
+      <button type="submit" class="bform-ikincil">Sil</button>
+    </form>
+  </section>
 </div>
 {% endblock %}
+{% block son %}<script src="{{ statik('vurgu.js') }}"></script>{% endblock %}

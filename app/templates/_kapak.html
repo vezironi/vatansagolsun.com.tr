@@ -1,0 +1,25 @@
+<section class="kapak" aria-labelledby="kapak-baslik">
+  <picture>
+    <source type="image/webp" srcset="{{ statik('kapak-kucuk.webp') }} 960w, {{ statik('kapak.webp') }} 1672w" sizes="100vw">
+    <img class="kapak-gorsel" src="{{ statik('kapak.jpg') }}" alt="" width="1672" height="941" fetchpriority="high">
+  </picture>
+  <div class="wrap kapak-icerik">
+    <h1 id="kapak-baslik">Unutmadık.<br>Unutturmayacağız.</h1>
+    <p>Görev başında hayatını kaybeden kahramanlarımızın hatırasını yaşatıyoruz.</p>  </div>
+  <div class="kapak-serit">
+    <ul class="wrap serit-liste" aria-label="Arşiv özeti">
+      <li class="serit-oge">
+        <svg class="serit-ikon" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v6.5c0 1.66 3.58 3 8 3s8-1.34 8-3V5.5"/><path d="M4 12v6.5c0 1.66 3.58 3 8 3s8-1.34 8-3V12"/></svg>
+        <div><b class="serit-deger">{{ "{:,}".format(istatistik.toplam).replace(",", ".") }}</b><span class="serit-etiket">Arşiv Kaydı</span></div>
+      </li>
+      <li class="serit-oge">
+        <svg class="serit-ikon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path class="dolu" d="M8 13.5h.01M12 13.5h.01M16 13.5h.01M8 17h.01M12 17h.01"/></svg>
+        <div><b class="serit-deger">{{ istatistik.yil }}</b><span class="serit-etiket">Yılında {{ "{:,}".format(istatistik.bu_yil).replace(",", ".") }} Şehit</span></div>
+      </li>
+      <li class="serit-oge">
+        <svg class="serit-ikon" viewBox="1 2 22 20" aria-hidden="true"><path d="M12 12c-2-2.67-4-4-6-4a4 4 0 0 0 0 8c2 0 4-1.33 6-4Zm0 0c2 2.67 4 4 6 4a4 4 0 0 0 0-8c-2 0-4 1.33-6 4Z"/></svg>
+        <div><b class="serit-deger">Her Gün</b><span class="serit-etiket">Yenilenen Hafıza</span></div>
+      </li>
+    </ul>
+  </div>
+</section>

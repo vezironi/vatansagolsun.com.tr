@@ -1,7 +1,6 @@
 {% extends "panel/base.html" %}
 {% block baslik %}Toplayıcı{% endblock %}
 {% block icerik %}
-{% include "panel/_sekmeler.html" %}
 <h1 class="serif">Toplayıcı</h1>
 {% if basladi %}<p class="kart"><b>Toplayıcı başlatıldı.</b> Birkaç dakika içinde bu sayfayı yenileyin.</p>{% endif %}
 {% if calisiyor %}<p class="kart"><b>Toplayıcı zaten çalışıyor; bittiğinde tekrar deneyin.</b></p>{% endif %}

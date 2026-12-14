@@ -1,7 +1,6 @@
 {% extends "panel/base.html" %}
 {% block baslik %}Toplu ekle{% endblock %}
 {% block icerik %}
-{% include "panel/_sekmeler.html" %}
 <h1 class="serif">Toplu şehit ekle</h1>
 <p class="sayilar">Excel (.xlsx) dosyasındaki her satır bir kayıt olur. Sitede zaten olan kişi yeniden eklenmez, yalnızca boş bilgileri doldurulur. Aynı satır ikinci kez yüklenirse yeni kayıt açılmaz; kayıtta boş kalan bilgiler doldurulur. Böylece önce yalnızca isimlerle yüklediğiniz bir listeyi, bilgiler bulundukça yeniden yükleyebilirsiniz.</p>
 <p class="sayilar">İlk satır başlıktır; yalnızca <b>Ad</b> zorunludur. En çok {{ en_cok_mb }} MB ve {{ en_cok_satir }} satır.</p>

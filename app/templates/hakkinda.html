@@ -1,23 +1,73 @@
 {% extends "base.html" %}
 {% block baslik %}Hakkında — vatansagolsun{% endblock %}
 {% block icerik %}
-<div class="wrap page prose">
-  <h1 class="ptitle">Hakkında</h1>
-  <h2>Amaç</h2>
-  <p><b>vatansagolsun</b>, Türk askerleri, polisleri, öğretmenleri ve görev başında hayatını kaybeden tüm şehitlerimiz için bir dijital anıt ve açık API'dir. Kırım Savaşı'ndan (1856) bugüne şehitleri isim isim listeler.</p>
-  <h2>Veri kaynakları</h2>
-  <p>Geçmiş kayıtlar, resmî kurumların (MSB, Emniyet, Jandarma ve valilikler) kamuya açık verilerinden derlenen şu arşivlerden alınmıştır:</p>
-  <ul>
-    <li>sehitlerimiz.org.tr — Türkiye Şehit Arşivi</li>
-    <li>kahramanlar.org.tr</li>
-    <li>15temmuzsehitleri.com — 15 Temmuz Şehitleri</li>
-  </ul>
-  <p>Yeni kayıtlar MSB açıklamaları ve haber kaynaklarından toplanır.</p>
-  <h2>Doğrulama süreci</h2>
-  <p>Yeni şehit kayıtları otomatik toplanır ancak yayına alınmadan önce elle doğrulanır. Hatalı ya da eksik bir kayıt görürseniz <a class="ul" href="/bildir">hatalı kayıt bildirebilirsiniz</a>.</p>
-  <h2>İletişim</h2>
-  <p>Hatalı ya da eksik kayıtları <a class="ul" href="/bildir">/bildir</a> formundan bildirebilirsiniz.</p>
-  <h2>Önemli not</h2>
-  <p>Sitedeki kayıt sayısı arşivimizdeki kayıt sayısıdır; resmî toplam değildir.</p>
+<div class="wrap yd-ust">
+  <div class="yd-baslik">
+    <h1 class="ptitle">Hakkında</h1>
+    <p class="yd-aciklama">Bir isim, bir hayat, bir vatan. Hiçbir isim bir rakama dönüşmesin diye.</p>
+  </div>
+</div>
+
+<div class="wrap hk">
+  <section class="hk-giris" aria-labelledby="hk-amac">
+    <svg class="hk-ay" viewBox="225 200 565 400" aria-hidden="true">
+      <mask id="hk-hilal"><rect x="225" y="200" width="565" height="400" fill="#fff"/><circle cx="475" cy="400" r="160" fill="#000"/></mask>
+      <circle cx="425" cy="400" r="200" fill="currentColor" mask="url(#hk-hilal)"/>
+      <polygon fill="currentColor" points="583.334,400 764.235,458.779 652.431,304.894 652.431,495.106 764.235,341.221"/>
+    </svg>
+    <div class="hk-giris-metin">
+      <span class="bn-etiket guncel">Amaç</span>
+      <h2 id="hk-amac">Şehitlerimiz için dijital bir anıt</h2>
+      <p><b>vatansagolsun</b>; Türk askerleri, polisleri, jandarmaları, korucuları, öğretmenleri ve görev başında hayatını kaybeden
+        tüm şehitlerimiz için bir dijital anıt ve açık API'dir. Kırım Savaşı'ndan (1856) bugüne şehitlerimizi <b>isim isim</b> listeler;
+        hiçbir fedakârlık unutulmasın, hiçbir yıl dönümü sessiz geçmesin diye.</p>
+    </div>
+  </section>
+
+  <div class="hk-sayilar">
+    <div class="hk-sayi"><b>{{ "{:,}".format(istatistik.toplam).replace(",", ".") }}</b><span>Arşiv kaydı</span></div>
+    <div class="hk-sayi"><b>1856</b><span>yılından bugüne</span></div>
+    <div class="hk-sayi"><b>3 arşiv</b><span>ve haber kaynakları</span></div>
+  </div>
+
+  <div class="hk-izgara">
+    <section class="wh-kart" aria-labelledby="hk-kaynak">
+      <h2 id="hk-kaynak">Veri kaynakları</h2>
+      <p class="wh-alt">Geçmiş kayıtlar, resmî kurumların (MSB, Emniyet, Jandarma ve valilikler) kamuya açık verilerinden derlenen şu arşivlerden alınmıştır:</p>
+      <ul class="hk-kaynaklar">
+        <li><span class="hk-kaynak-ad">sehitlerimiz.org.tr — Türkiye Şehit Arşivi</span><span class="hk-kaynak-tur">Arşiv</span></li>
+        <li><span class="hk-kaynak-ad">kahramanlar.org.tr</span><span class="hk-kaynak-tur">Arşiv</span></li>
+        <li><span class="hk-kaynak-ad">15temmuzsehitleri.com — 15 Temmuz Şehitleri</span><span class="hk-kaynak-tur">Arşiv</span></li>
+        <li><span class="hk-kaynak-ad">MSB açıklamaları ve haber kaynakları</span><span class="hk-kaynak-tur guncel">Yeni kayıtlar</span></li>
+      </ul>
+    </section>
+
+    <section class="wh-kart" aria-labelledby="hk-dogrulama">
+      <h2 id="hk-dogrulama">Doğrulama süreci</h2>
+      <p class="wh-alt">Yeni şehit kayıtları otomatik toplanır ancak yayına alınmadan önce elle doğrulanır.</p>
+      <div class="wh-adimlar">
+        <ol>
+          <li><b>Toplama.</b> MSB açıklamaları ve haber kaynakları düzenli aralıklarla taranır.</li>
+          <li><b>Elle doğrulama.</b> Her kayıt; isim, tarih, görev ve yer bilgileriyle tek tek kontrol edilir.</li>
+          <li><b>Yayın.</b> Doğrulanan kayıt arşive eklenir; webhook'lar ve güncel bannerlar kendiliğinden haberdar olur.</li>
+        </ol>
+      </div>
+    </section>
+  </div>
+
+  <section class="wh-kart hk-iletisim" aria-labelledby="hk-iletisim-baslik">
+    <div>
+      <h2 id="hk-iletisim-baslik">İletişim</h2>
+      <p class="wh-alt">Hatalı ya da eksik bir kayıt görürseniz bize bildirin; kontrol edip düzeltelim.</p>
+    </div>
+    <a class="tc-bugun" href="/bildir">Hatalı kayıt bildir</a>
+  </section>
+
+  <p class="hk-not"><b>Önemli not</b> Sitedeki kayıt sayısı arşivimizdeki kayıt sayısıdır; resmî toplam değildir.</p>
+
+  <figure class="hk-soz">
+    <blockquote>Sana dar gelmeyecek makberi kimler kazsın?<br>“Gömelim gel seni tarihe!” desem, sığmazsın.</blockquote>
+    <figcaption>Mehmet Âkif Ersoy, <i>Çanakkale Şehitlerine</i></figcaption>
+  </figure>
 </div>
 {% endblock %}

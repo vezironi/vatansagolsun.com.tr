@@ -14,7 +14,7 @@ from slowapi import Limiter
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
-from app import repo, toplu, webhooks, yil_tamamla
+from app import olaylar, repo, toplu, webhooks, yil_tamamla
 from app.analiz import VARSAYILAN_SIRA, analiz_yapilandirildi_mi, park_temizle, saglayici_tablosu
 from app.dates import TZ, bugun
 from app.db import get_session
@@ -33,6 +33,7 @@ SECRET_EN_AZ_UZUNLUK = 32
 KAYNAK_METIN_UZUNLUGU = 300
 YAYINDA_SAYFA_ADEDI = 50
 EKSIK_SAYFA_ADEDI = 100
+LOG_SAYFA_ADEDI = 100
 HEDEF_ID_EN_COK_HANE = 9
 INT4_EN_COK = 2_147_483_647  # PostgreSQL int4 sınırı
 SAYFA_EN_COK = 1_000_000
@@ -263,7 +264,7 @@ def _duzenle_sayfasi(
     return templates.TemplateResponse(
         request, "panel/duzenle.html",
         {
-            "kullanici": kullanici, "csrf": csrf_token(request), "sehit": sehit,
+            "kullanici": kullanici, "csrf": csrf_token(request), "sehit": sehit, "mod": None if sehit else "yeni",
             "f": degerler, "hata": hata,
             "kategoriler": list(Kategori), "hassasiyetler": list(Hassasiyet),
         },
@@ -299,6 +300,7 @@ def panel_router_olustur(limiter: Limiter) -> APIRouter:
     @limiter.limit(GIRIS_SINIRI)
     def giris(
         request: Request,
+        s: Oturum,
         kullanici: Annotated[str, Form()] = "",
         sifre: Annotated[str, Form()] = "",
     ):
@@ -314,15 +316,20 @@ def panel_router_olustur(limiter: Limiter) -> APIRouter:
             kullanici.encode(), ayarlar.admin_kullanici.encode()
         )
         if not (sifre_tamam and kullanici_tamam):
+            # şifre hiçbir zaman kaydedilmez; yalnızca denenen kullanıcı adı
+            olaylar.kaydet(s, "oturum.basarisiz", "Başarısız giriş denemesi",
+                           ayrinti=f"Denenen kullanıcı adı: {kullanici[:100] or '(boş)'}")
             return _giris_sayfasi(request, "Kullanıcı adı veya şifre hatalı", 401)
         request.session.clear()  # oturum sabitlemeye karşı yeni oturum
         request.session["kullanici"] = ayarlar.admin_kullanici
+        olaylar.kaydet(s, "oturum.giris", "Panele giriş yapıldı", kullanici=ayarlar.admin_kullanici)
         return RedirectResponse("/panel", status_code=303)
 
     @router.post("/cikis")
-    def cikis(request: Request, _: Yonetici, csrf: Annotated[str, Form()] = ""):
+    def cikis(request: Request, kullanici: Yonetici, s: Oturum, csrf: Annotated[str, Form()] = ""):
         csrf_dogrula(request, csrf)
         request.session.clear()
+        olaylar.kaydet(s, "oturum.cikis", "Panelden çıkış yapıldı", kullanici=kullanici)
         return RedirectResponse(GIRIS_ADRESI, status_code=303)
 
     @router.get("")
@@ -365,6 +372,8 @@ def panel_router_olustur(limiter: Limiter) -> APIRouter:
         except ValueError as hata:
             return _duzenle_sayfasi(request, kullanici, None, ham, str(hata), 400)
         sehit = repo.yeni_sehit(s, veri, durum=Durum.onay_bekliyor, elle=True)
+        olaylar.kaydet(s, "kayit.ekle", f"Yeni kayıt eklendi: {sehit.gorunen_ad}", kullanici=kullanici,
+                       ayrinti="Elle eklendi; onay bekliyor.", hedef=f"/panel/sehit/{sehit.id}")
         return RedirectResponse(f"/panel/sehit/{sehit.id}", status_code=303)
 
     @router.get("/sehit/{sehit_id:int}")
@@ -386,11 +395,22 @@ def panel_router_olustur(limiter: Limiter) -> APIRouter:
             veri = veri_olustur(ham, sehit.kaynak_kodu)
         except ValueError as hata:
             return _duzenle_sayfasi(request, kullanici, sehit, ham, str(hata), 400)
+        onceki = _form_degerleri(sehit)
+        not_vardi = bool(sehit.inceleme_notu)
         if notu_kaldir is not None:
             sehit.inceleme_notu = None
         repo.sehit_guncelle(s, sehit, veri, elle=True)
+        farklar = olaylar.degisiklikler(onceki, _form_degerleri(sehit))
+        if notu_kaldir is not None and not_vardi:
+            farklar.append("İnceleme notu kaldırıldı")
+        hedef = f"/panel/sehit/{sehit.id}"
+        if farklar:
+            olaylar.kaydet(s, "kayit.duzenle", f"Kayıt düzenlendi: {sehit.gorunen_ad}", kullanici=kullanici,
+                           ayrinti="\n".join(farklar), hedef=hedef)
         if islem == "onayla":
             repo.durum_degistir(s, sehit, Durum.yayinda)
+            olaylar.kaydet(s, "kayit.onay", f"Kayıt onaylandı, yayına alındı: {sehit.gorunen_ad}",
+                           kullanici=kullanici, hedef=hedef)
             _yayina_alindi(request, arka, s, sehit)
             return RedirectResponse("/panel", status_code=303)
         return RedirectResponse(f"/panel/sehit/{sehit.id}", status_code=303)
@@ -414,7 +434,11 @@ def panel_router_olustur(limiter: Limiter) -> APIRouter:
             hata = "Hedef kayıt, birleştirilen kaydın kendisi olamaz."
         if hata:
             return _duzenle_sayfasi(request, kullanici, fazla, _form_degerleri(fazla), hata, 400)
+        fazla_ad, fazla_no = fazla.gorunen_ad, fazla.id
         repo.birlestir(s, hedef, fazla)
+        olaylar.kaydet(s, "kayit.birlestir", f"Kayıt birleştirildi: {fazla_ad} → {hedef.gorunen_ad}",
+                       kullanici=kullanici, ayrinti=f"#{fazla_no} numaralı kayıt #{hedef.id} numaralı kayda katılıp silindi.",
+                       hedef=f"/panel/sehit/{hedef.id}")
         return RedirectResponse(f"/panel/sehit/{hedef.id}", status_code=303)
 
     @router.get("/eksikler")
@@ -442,24 +466,30 @@ def panel_router_olustur(limiter: Limiter) -> APIRouter:
         )
 
     @router.post("/sehit/{sehit_id:int}/sil")
-    def sehit_sil(request: Request, _: Yonetici, s: Oturum, sehit_id: int,
+    def sehit_sil(request: Request, kullanici: Yonetici, s: Oturum, sehit_id: int,
                   csrf: Annotated[str, Form()] = "", geri: Annotated[str, Form()] = ""):
         csrf_dogrula(request, csrf)
         sehit = _sehit_getir(s, sehit_id)
-        ad = sehit.gorunen_ad
+        ad, no, tarih = sehit.gorunen_ad, sehit.id, sehit.sehadet_tarihi or sehit.yil
         s.execute(update(Bildirim).where(Bildirim.sehit_id == sehit.id).values(sehit_id=None))
         s.delete(sehit)
         s.commit()
+        olaylar.kaydet(s, "kayit.sil", f"Kayıt kalıcı olarak silindi: {ad}", kullanici=kullanici,
+                       ayrinti=f"Kayıt no: #{no}" + (f" · Tarih: {tarih}" if tarih else ""))
         request.session["panel_sonuc"] = f"{ad} kaydı silindi."
         return RedirectResponse(_geri_adresi(geri, "/panel/eksikler"), status_code=303)
 
     @router.post("/sehit/{sehit_id:int}/not-temizle")
-    def not_temizle(request: Request, _: Yonetici, s: Oturum, sehit_id: int,
+    def not_temizle(request: Request, kullanici: Yonetici, s: Oturum, sehit_id: int,
                     csrf: Annotated[str, Form()] = "", geri: Annotated[str, Form()] = ""):
         csrf_dogrula(request, csrf)
         sehit = _sehit_getir(s, sehit_id)
+        eski_not = sehit.inceleme_notu
         sehit.inceleme_notu = None
         s.commit()
+        if eski_not:
+            olaylar.kaydet(s, "kayit.not", f"İnceleme notu kaldırıldı (kayıt doğru): {sehit.gorunen_ad}",
+                           kullanici=kullanici, ayrinti=f"Kaldırılan not: {eski_not}", hedef=f"/panel/sehit/{sehit.id}")
         return RedirectResponse(_geri_adresi(geri, "/panel/eksikler"), status_code=303)
 
     @router.get("/toplayici")
@@ -502,14 +532,17 @@ def panel_router_olustur(limiter: Limiter) -> APIRouter:
         if toplayici_calisiyor_mu(s):  # şimdi tetiklemek, max_instances=1 yüzünden boşa düşerdi
             return RedirectResponse("/panel/toplayici?calisiyor=1", status_code=303)
         is_.modify(next_run_time=datetime.now(zamanlayici.timezone))
+        olaylar.kaydet(s, "toplayici.calistir", "Toplayıcı elle başlatıldı", kullanici=kullanici, hedef="/panel/toplayici")
         return RedirectResponse("/panel/toplayici?basladi=1", status_code=303)
 
     @router.post("/toplayici/saglayici/{ad}/sifirla")
-    def saglayici_sifirla(request: Request, _: Yonetici, s: Oturum, ad: str, csrf: Annotated[str, Form()] = ""):
+    def saglayici_sifirla(request: Request, kullanici: Yonetici, s: Oturum, ad: str, csrf: Annotated[str, Form()] = ""):
         csrf_dogrula(request, csrf)
         if ad not in VARSAYILAN_SIRA:
             raise HTTPException(status_code=404)
         park_temizle(s, ad)
+        olaylar.kaydet(s, "toplayici.saglayici", f"Analiz sağlayıcısı yeniden denemeye açıldı: {ad}",
+                       kullanici=kullanici, hedef="/panel/toplayici")
         return RedirectResponse("/panel/toplayici", status_code=303)
 
     @router.get("/bildirimler")
@@ -526,7 +559,7 @@ def panel_router_olustur(limiter: Limiter) -> APIRouter:
 
     @router.post("/bildirimler/{bildirim_id:int}/kapat")
     def bildirim_kapat(
-        request: Request, _: Yonetici, s: Oturum, bildirim_id: int,
+        request: Request, kullanici: Yonetici, s: Oturum, bildirim_id: int,
         csrf: Annotated[str, Form()] = "",
     ):
         csrf_dogrula(request, csrf)
@@ -535,11 +568,14 @@ def panel_router_olustur(limiter: Limiter) -> APIRouter:
             raise HTTPException(status_code=404, detail="Bildirim bulunamadı")
         bildirim.kapandi = True
         s.commit()
+        olaylar.kaydet(s, "bildirim.kapat", "Hatalı kayıt bildirimi kapatıldı", kullanici=kullanici,
+                       ayrinti=f"Bildirim: {bildirim.mesaj}",
+                       hedef=f"/panel/sehit/{bildirim.sehit_id}" if bildirim.sehit_id else None)
         return RedirectResponse("/panel/bildirimler", status_code=303)
 
     @router.post("/toplu-islem")
     def toplu_islem(
-        request: Request, _: Yonetici, s: Oturum, arka: BackgroundTasks,
+        request: Request, kullanici: Yonetici, s: Oturum, arka: BackgroundTasks,
         csrf: Annotated[str, Form()] = "", islem: Annotated[str, Form()] = "",
         id: Annotated[list[int], Form()] = [],  # noqa: B006 - FastAPI form listesi
     ):
@@ -559,18 +595,29 @@ def panel_router_olustur(limiter: Limiter) -> APIRouter:
             for sehit in secilenler:
                 _yayina_alindi(request, arka, s, sehit)
         ad = "yayına alındı" if hedef == Durum.yayinda else "reddedildi"
+        if secilenler:
+            olaylar.kaydet(s, "kayit.toplu", f"Toplu işlem: {len(secilenler)} kayıt {ad}", kullanici=kullanici,
+                           ayrinti="\n".join(f"#{k.id} {k.gorunen_ad}" for k in secilenler))
         request.session["panel_sonuc"] = f"{len(secilenler)} kayıt {ad}."
         return RedirectResponse("/panel", status_code=303)
+
+    _DURUM_OLAYLARI = {
+        "onayla": ("kayit.onay", "Kayıt onaylandı, yayına alındı"),
+        "reddet": ("kayit.ret", "Kayıt reddedildi"),
+        "kaldir": ("kayit.kaldir", "Kayıt yayından kaldırıldı"),
+    }
 
     def _durum_rotasi(yol: str, durum: Durum) -> None:
         @router.post(f"/sehit/{{sehit_id:int}}/{yol}", name=yol)
         def _islem(
-            request: Request, _: Yonetici, s: Oturum, sehit_id: int, arka: BackgroundTasks,
+            request: Request, kullanici: Yonetici, s: Oturum, sehit_id: int, arka: BackgroundTasks,
             csrf: Annotated[str, Form()] = "",
         ):
             csrf_dogrula(request, csrf)
             sehit = _sehit_getir(s, sehit_id)
             repo.durum_degistir(s, sehit, durum)
+            tur, baslik = _DURUM_OLAYLARI[yol]
+            olaylar.kaydet(s, tur, f"{baslik}: {sehit.gorunen_ad}", kullanici=kullanici, hedef=f"/panel/sehit/{sehit.id}")
             if durum == Durum.yayinda:
                 _yayina_alindi(request, arka, s, sehit)
             return RedirectResponse("/panel", status_code=303)
@@ -610,6 +657,12 @@ def panel_router_olustur(limiter: Limiter) -> APIRouter:
         except toplu.DosyaHatasi as hata:
             return _toplu_sayfasi(request, kullanici, 400, hata=str(hata), durum=hedef.value)
         ozet = toplu.aktar(s, satirlar, durum=hedef)
+        olaylar.kaydet(
+            s, "kayit.excel", f"Excel'den toplu ekleme: {dosya.filename or 'dosya'}", kullanici=kullanici,
+            ayrinti=(f"{ozet.toplam} satır işlendi · {ozet.eklenen} yeni kayıt "
+                     f"({'yayına alındı' if hedef == Durum.yayinda else 'onay bekliyor'}) · {ozet.birlesen} birleşti · "
+                     f"{ozet.tamamlanan} tamamlandı · {ozet.atlanan} atlandı · {ozet.hatali} hatalı"),
+        )
         if hedef == Durum.yayinda:
             for sehit_id in ozet.yeni_kayitlar:
                 _yayina_alindi(request, arka, s, s.get(Sehit, sehit_id))
@@ -632,16 +685,19 @@ def panel_router_olustur(limiter: Limiter) -> APIRouter:
         return webhook
 
     @router.post("/webhooklar/{webhook_id:int}/onayla")
-    def webhook_onayla(request: Request, _: Yonetici, s: Oturum, webhook_id: int, csrf: Annotated[str, Form()] = ""):
+    def webhook_onayla(request: Request, kullanici: Yonetici, s: Oturum, webhook_id: int, csrf: Annotated[str, Form()] = ""):
         csrf_dogrula(request, csrf)
-        basarili, mesaj = webhooks.onayla(s, _webhook_getir(s, webhook_id))
+        webhook = _webhook_getir(s, webhook_id)
+        basarili, mesaj = webhooks.onayla(s, webhook)
         metin = "Deneme mesajı gönderildi; webhook aktif." if basarili else f"Deneme mesajı gönderilemedi: {mesaj}"
+        olaylar.kaydet(s, "webhook.onay", f"Webhook {'onaylandı, aktif' if basarili else 'onaylanamadı'}: {webhook.ad or 'Adsız'}",
+                       kullanici=kullanici, ayrinti=metin, hedef=f"/panel/webhooklar#webhook-{webhook.id}")
         request.session["webhook_sonuc"] = {"metin": metin, "tamam": basarili}
         return RedirectResponse("/panel/webhooklar", status_code=303)
 
     @router.post("/webhooklar/{webhook_id:int}/ornek")
     def webhook_ornek(
-        request: Request, _: Yonetici, s: Oturum, webhook_id: int,
+        request: Request, kullanici: Yonetici, s: Oturum, webhook_id: int,
         csrf: Annotated[str, Form()] = "", sehit_id: Annotated[str, Form()] = "",
     ):
         csrf_dogrula(request, csrf)
@@ -658,31 +714,65 @@ def panel_router_olustur(limiter: Limiter) -> APIRouter:
             ad = sehit.gorunen_ad if sehit else "örnek kayıt (Ahmet YILMAZ)"
             metin = (f"Deneme şehit mesajı gönderildi: {ad}." if basarili
                      else f"Deneme şehit mesajı gönderilemedi: {mesaj}")
+        olaylar.kaydet(s, "webhook.deneme", f"Webhook'a deneme mesajı: {webhook.ad or 'Adsız'}", kullanici=kullanici,
+                       ayrinti=metin, hedef=f"/panel/webhooklar#webhook-{webhook.id}")
         request.session["webhook_sonuc"] = {"metin": metin, "tamam": basarili}
         return RedirectResponse("/panel/webhooklar", status_code=303)
 
     @router.post("/webhooklar/{webhook_id:int}/discord")
-    def webhook_discord(request: Request, _: Yonetici, s: Oturum, webhook_id: int, csrf: Annotated[str, Form()] = ""):
+    def webhook_discord(request: Request, kullanici: Yonetici, s: Oturum, webhook_id: int, csrf: Annotated[str, Form()] = ""):
         csrf_dogrula(request, csrf)
         webhook = _webhook_getir(s, webhook_id)
         if webhook.tur != WebhookTuru.discord:
             raise HTTPException(status_code=400, detail="Bu webhook Discord webhook'u değil")
         webhooks.discord_bilgisi_guncelle(s, webhook)  # sonuç (ya da hata) kartta gösterilir
+        hata = (webhook.discord_bilgisi or {}).get("hata")
+        olaylar.kaydet(s, "webhook.discord", f"Discord sunucu bilgisi yenilendi: {webhook.ad or 'Adsız'}",
+                       kullanici=kullanici, ayrinti=f"Hata: {hata}" if hata else None,
+                       hedef=f"/panel/webhooklar#webhook-{webhook.id}")
         return RedirectResponse(f"/panel/webhooklar#webhook-{webhook.id}", status_code=303)
 
     @router.post("/webhooklar/{webhook_id:int}/reddet")
-    def webhook_reddet(request: Request, _: Yonetici, s: Oturum, webhook_id: int, csrf: Annotated[str, Form()] = ""):
+    def webhook_reddet(request: Request, kullanici: Yonetici, s: Oturum, webhook_id: int, csrf: Annotated[str, Form()] = ""):
         csrf_dogrula(request, csrf)
-        _webhook_getir(s, webhook_id).durum = WebhookDurumu.reddedildi
+        webhook = _webhook_getir(s, webhook_id)
+        aktifti = WebhookDurumu(webhook.durum) == WebhookDurumu.aktif
+        webhook.durum = WebhookDurumu.reddedildi
         s.commit()
+        olaylar.kaydet(s, "webhook.ret", f"Webhook {'durduruldu' if aktifti else 'reddedildi'}: {webhook.ad or 'Adsız'}",
+                       kullanici=kullanici, hedef=f"/panel/webhooklar#webhook-{webhook.id}")
         return RedirectResponse("/panel/webhooklar", status_code=303)
 
     @router.post("/webhooklar/{webhook_id:int}/sil")
-    def webhook_sil(request: Request, _: Yonetici, s: Oturum, webhook_id: int, csrf: Annotated[str, Form()] = ""):
+    def webhook_sil(request: Request, kullanici: Yonetici, s: Oturum, webhook_id: int, csrf: Annotated[str, Form()] = ""):
         csrf_dogrula(request, csrf)
-        s.delete(_webhook_getir(s, webhook_id))
+        webhook = _webhook_getir(s, webhook_id)
+        ad, tur = webhook.ad or "Adsız", "Discord" if webhook.tur == WebhookTuru.discord else "JSON"
+        s.delete(webhook)
         s.commit()
+        olaylar.kaydet(s, "webhook.sil", f"Webhook silindi: {ad}", kullanici=kullanici, ayrinti=f"Tür: {tur}")
         return RedirectResponse("/panel/webhooklar", status_code=303)
+
+    @router.get("/loglar")
+    def loglar(request: Request, kullanici: Yonetici, s: Oturum, grup: str = "", q: str = "", sayfa: int = 1):
+        sayfa = min(max(sayfa, 1), SAYFA_EN_COK)
+        grup = grup if grup in olaylar.GRUPLAR else ""
+        q = q.strip()[:100]
+        sonuc = olaylar.listele(s, grup_kodu=grup, q=q, sayfa=sayfa, adet=LOG_SAYFA_ADEDI)
+        gunler: list[tuple[str, list]] = []
+        for olay in sonuc.olaylar:
+            an = olay.zaman if olay.zaman.tzinfo else olay.zaman.replace(tzinfo=timezone.utc)
+            an = an.astimezone(TZ)
+            gun = f"{an.day} {olaylar.AYLAR[an.month - 1]} {an.year}"
+            if not gunler or gunler[-1][0] != gun:
+                gunler.append((gun, []))
+            gunler[-1][1].append((an.strftime("%H:%M"), olaylar.grup(olay.tur), olay))
+        return templates.TemplateResponse(
+            request, "panel/loglar.html",
+            {"kullanici": kullanici, "csrf": csrf_token(request), "mod": "log", "gunler": gunler,
+             "gruplar": olaylar.GRUPLAR, "grup": grup, "q": q, "toplam": sonuc.toplam, "sayfa": sayfa,
+             "adet": LOG_SAYFA_ADEDI},
+        )
 
     _durum_rotasi("onayla", Durum.yayinda)
     _durum_rotasi("reddet", Durum.reddedildi)

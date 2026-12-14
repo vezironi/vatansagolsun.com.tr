@@ -1,14 +1,36 @@
 {% extends "base.html" %}
 {% block baslik %}Yıl Dönümleri — vatansagolsun{% endblock %}
 {% block icerik %}
-<div class="wrap page">
-  <h1 class="ptitle">Yıl Dönümleri</h1>
-  <form class="datepick" method="get" action="/yil-donumleri">
+<div class="wrap yd-ust">
+  <div class="yd-baslik">
+    <h1 class="ptitle">Yıl Dönümleri</h1>
+    <p class="yd-aciklama">Bir gün seçin; 2000 yılından bu yana o tarihte şehit düşenleri görün.</p>
+  </div>
+  <form class="tarih-cubuk" method="get" action="/yil-donumleri" data-otomatik>
+    <a class="tc-ok" href="{{ onceki_gun }}" aria-label="Önceki gün">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg>
+    </a>
     <select name="gun" aria-label="Gün">{% for g in gunler %}<option value="{{ g }}"{{ " selected" if g == gun }}>{{ g }}</option>{% endfor %}</select>
     <select name="ay" aria-label="Ay">{% for n, ad in aylar %}<option value="{{ n }}"{{ " selected" if n == ay }}>{{ ad }}</option>{% endfor %}</select>
-    <button type="submit">Göster</button>
+    <a class="tc-ok" href="{{ sonraki_gun }}" aria-label="Sonraki gün">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg>
+    </a>
+    <button class="tc-goster" type="submit">Göster</button>
+    {% if not bugun_mu %}<a class="tc-bugun" href="/yil-donumleri">Bugüne dön</a>{% endif %}
   </form>
 </div>
 {% include "_bugun.html" %}
-{% if not bugun_kayitlari %}<div class="wrap page"><p class="pnote">{{ gun }} {{ ay_adi }} tarihinde 2000 sonrası kayıtlı yıl dönümü yok.</p></div>{% endif %}
+{% if not bugun_kayitlari %}
+<div class="wrap">
+  <div class="yd-bos">
+    <svg viewBox="225 200 565 400" aria-hidden="true">
+      <mask id="yd-bos-hilal"><rect x="225" y="200" width="565" height="400" fill="#fff"/><circle cx="475" cy="400" r="160" fill="#000"/></mask>
+      <circle cx="425" cy="400" r="200" fill="currentColor" mask="url(#yd-bos-hilal)"/>
+      <polygon fill="currentColor" points="583.334,400 764.235,458.779 652.431,304.894 652.431,495.106 764.235,341.221"/>
+    </svg>
+    <p class="pnote">{{ gun }} {{ ay_adi }} tarihinde 2000 sonrası kayıtlı yıl dönümü yok.</p>
+    <p class="yd-bos-alt">Önceki ya da sonraki güne geçebilir, başka bir tarih seçebilirsiniz.</p>
+  </div>
+</div>
+{% endif %}
 {% endblock %}

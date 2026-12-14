@@ -42,6 +42,19 @@ def istatistik(s: Session, bugun: date, *, api: bool = False) -> Istatistik:
     return Istatistik(toplam=toplam, bu_yil=bu_yil, yil=bugun.year)
 
 
+def _aramaya_gore(sorgu, q: str | None):
+    if q:
+        for kelime in katla(q).split():
+            sorgu = sorgu.where(Sehit.arama_metni.like(f"%{kelime}%"))
+    return sorgu
+
+
+def yil_sayilari(s: Session, *, q: str | None = None, api: bool = False) -> dict[int | None, int]:
+    """Yayındaki kayıtların yıllara göre sayısı (arama varsa yalnızca eşleşenler). Yılı bilinmeyenler None."""
+    sorgu = _aramaya_gore(_gorunur(select(Sehit.yil, func.count(Sehit.id)), api), q)
+    return {yil: sayi for yil, sayi in s.execute(sorgu.group_by(Sehit.yil))}
+
+
 def listele(
     s: Session,
     *,
@@ -56,9 +69,7 @@ def listele(
         sorgu = sorgu.where(or_(Sehit.yil < 2000, Sehit.yil.is_(None)))
     elif yil is not None:
         sorgu = sorgu.where(Sehit.yil == yil)
-    if q:
-        for kelime in katla(q).split():
-            sorgu = sorgu.where(Sehit.arama_metni.like(f"%{kelime}%"))
+    sorgu = _aramaya_gore(sorgu, q)
 
     toplam = s.scalar(select(func.count()).select_from(sorgu.subquery()))
     sorgu = sorgu.order_by(

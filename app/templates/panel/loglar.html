@@ -1,0 +1,57 @@
+{% extends "panel/base.html" %}
+{% block baslik %}Loglar{% endblock %}
+{% block icerik %}
+<div class="pn-sayfa-ust">
+  <div>
+    <h1 class="serif">Loglar</h1>
+    <p class="sayilar">Panelde ve sitede yapılan bütün işlemler: kim, ne zaman, neyi değiştirdi. Kayıtlar silinmez.</p>
+  </div>
+</div>
+
+<form method="get" action="/panel/loglar" class="ara log-suzgec">
+  <div class="log-gruplar" role="radiogroup" aria-label="Tür">
+    <a href="/panel/loglar{{ '?q=' ~ (q | urlencode) if q }}" class="{{ 'aktif' if not grup }}">Hepsi</a>
+    {% for kod, ad in gruplar.items() %}
+    <a href="/panel/loglar?grup={{ kod }}{{ '&q=' ~ (q | urlencode) if q }}" class="{{ 'aktif' if grup == kod }}">{{ ad }}</a>
+    {% endfor %}
+  </div>
+  {% if grup %}<input type="hidden" name="grup" value="{{ grup }}">{% endif %}
+  <input name="q" value="{{ q }}" placeholder="Başlıkta, ayrıntıda ya da kullanıcıda ara" aria-label="Loglarda ara">
+  <button type="submit">Ara</button>
+</form>
+<p class="sayilar"><b>{{ toplam }}</b> kayıt{% if q %} · “{{ q }}” araması{% endif %}</p>
+
+{% for gun, satirlar in gunler %}
+<section class="log-gun">
+  <h2 class="log-gun-baslik">{{ gun }}</h2>
+  <ol class="log-liste">
+    {% for saat, grup_kodu, o in satirlar %}
+    <li class="log-satir log-{{ grup_kodu }}">
+      <span class="log-saat">{{ saat }}</span>
+      <span class="log-nokta" aria-hidden="true"></span>
+      <div class="log-govde">
+        <div class="log-ust">
+          {% if o.hedef %}<a class="log-baslik" href="{{ o.hedef }}">{{ o.baslik }}</a>{% else %}<span class="log-baslik">{{ o.baslik }}</span>{% endif %}
+          <span class="rozet log-grup">{{ gruplar.get(grup_kodu, grup_kodu) }}</span>
+        </div>
+        <div class="log-kim">
+          {% if o.kaynak == "panel" %}{{ o.kullanici or "Giriş yapılmamış" }} · panel
+          {% elif o.kaynak == "site" %}Ziyaretçi · site
+          {% else %}Sistem{% endif %}
+        </div>
+        {% if o.ayrinti %}<pre class="log-ayrinti">{{ o.ayrinti }}</pre>{% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ol>
+</section>
+{% else %}
+<div class="kart log-bos">
+  <p>{% if q or grup %}Bu süzgeçle eşleşen kayıt yok.{% else %}Henüz kayıt yok. Panelde ya da sitede bir işlem yapıldığında burada görünecek.{% endif %}</p>
+</div>
+{% endfor %}
+
+{% if toplam > sayfa * adet %}
+<p><a class="dugme" href="/panel/loglar?sayfa={{ sayfa + 1 }}{{ '&grup=' ~ grup if grup }}{{ '&q=' ~ (q | urlencode) if q }}">Daha eski kayıtlar</a></p>
+{% endif %}
+{% endblock %}

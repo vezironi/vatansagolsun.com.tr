@@ -1,19 +1,82 @@
 {% extends "base.html" %}
 {% block baslik %}Hatalı kayıt bildir — vatansagolsun{% endblock %}
 {% block icerik %}
-<div class="wrap page">
-  <h1 class="ptitle">Hatalı kayıt bildir</h1>
-  {% if sehit %}<p class="pnote">Kayıt: <a class="ul" href="{{ sehit.url }}">{{ sehit.gorunen_ad }}</a></p>{% endif %}
-  {% if hata %}<p class="err" role="alert">{{ hata }}</p>{% endif %}
-  <form class="bform" method="post" action="/bildir">
-    {% if sehit %}<input type="hidden" name="sehit" value="{{ sehit.id }}">{% endif %}
-    <label>Mesajınız
-      <textarea name="mesaj" rows="6" maxlength="2000" required>{{ mesaj }}</textarea>
-    </label>
-    <label>İletişim (isteğe bağlı)
-      <input type="text" name="iletisim" maxlength="200" value="{{ iletisim }}" placeholder="E-posta veya telefon">
-    </label>
-    <button type="submit">Gönder</button>
-  </form>
+<div class="wrap yd-ust">
+  <div class="yd-baslik">
+    <h1 class="ptitle">Hatalı kayıt bildir</h1>
+    <p class="yd-aciklama">Eksik ya da yanlış bir kayıt mı gördünüz? Bize yazın; kontrol edip düzeltelim.</p>
+  </div>
 </div>
+
+<div class="wrap wh">
+  {% if hata %}<p class="ileti ileti-hata err" role="alert">{{ hata }}</p>{% endif %}
+
+  <div class="wh-izgara bd-izgara">
+    <section class="wh-kart" aria-labelledby="bd-form-baslik">
+      <h2 id="bd-form-baslik">Bildiriminiz</h2>
+      <p class="wh-alt">Neyin hatalı olduğunu ve doğrusunu yazın. Kaynak bağlantısı eklerseniz doğrulama hızlanır.</p>
+
+      {% if sehit %}
+      <a class="bd-kayit" href="{{ sehit.url }}">
+        <svg class="bd-kayit-ay" viewBox="225 200 565 400" aria-hidden="true">
+          <mask id="bd-hilal"><rect x="225" y="200" width="565" height="400" fill="#fff"/><circle cx="475" cy="400" r="160" fill="#000"/></mask>
+          <circle cx="425" cy="400" r="200" fill="currentColor" mask="url(#bd-hilal)"/>
+          <polygon fill="currentColor" points="583.334,400 764.235,458.779 652.431,304.894 652.431,495.106 764.235,341.221"/>
+        </svg>
+        <span class="bd-kayit-metin">
+          <small>Bildirim yapılan kayıt</small>
+          <b>{{ sehit.gorunen_ad }}</b>
+          <span>{{ [sehit.gorev, sehit|uzun_tarih, sehit.memleket] | select | join(" · ") }}</span>
+        </span>
+        <svg class="bd-kayit-ok" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg>
+      </a>
+      {% endif %}
+
+      <form class="bform" method="post" action="/bildir">
+        {% if sehit %}<input type="hidden" name="sehit" value="{{ sehit.id }}">{% endif %}
+        <label><span class="bd-etiket-satir">Mesajınız <span class="bd-sayac" id="bd-sayac" aria-live="polite"></span></span>
+          <textarea name="mesaj" rows="7" maxlength="2000" required placeholder="Örn. Şehadet tarihi 12.03.2019 olmalı. Kaynak: …">{{ mesaj }}</textarea>
+        </label>
+        <label><span>İletişim <span class="bform-not">isteğe bağlı</span></span>
+          <input type="text" name="iletisim" maxlength="200" value="{{ iletisim }}" placeholder="E-posta veya telefon">
+        </label>
+        <p class="bd-gizlilik">İletişim bilgisi yalnızca gerekirse size dönmek için kullanılır; hiçbir yerde yayımlanmaz.</p>
+        <button type="submit">Gönder</button>
+      </form>
+    </section>
+
+    <aside class="wh-kart" aria-labelledby="bd-neler">
+      <h2 id="bd-neler">Neleri bildirebilirsiniz?</h2>
+      <p class="wh-alt">Her bildirim elle incelenir; düzeltme doğrulandıktan sonra yayına alınır.</p>
+      <ul class="bd-liste">
+        <li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c1-3.5 3.8-5 7-5s6 1.5 7 5"/></svg>
+          <span><b>İsim</b>Yanlış yazılmış ya da eksik ad, soyad veya lakap.</span></li>
+        <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>
+          <span><b>Tarih ve yer</b>Hatalı şehadet tarihi ya da şehadet yeri.</span></li>
+        <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5.5c0 4.3 3 7.9 7 9.5 4-1.6 7-5.2 7-9.5V6Z"/><path d="m9.2 12 2 2 3.8-4"/></svg>
+          <span><b>Görev ve kurum</b>Eksik ya da hatalı rütbe, görev, kurum veya memleket.</span></li>
+        <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10.5" r="1.8"/><path d="m4 17 5-4.5 4 3.5 3-2.5 4 3.5"/></svg>
+          <span><b>Fotoğraf ve anlatım</b>Yanlış kişiye ait fotoğraf ya da hatalı şehadet anlatımı.</span></li>
+        <li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 8v8M8 12h8"/></svg>
+          <span><b>Eksik kayıt</b>Arşivimizde yer almayan bir şehidimiz.</span></li>
+      </ul>
+    </aside>
+  </div>
+</div>
+{% endblock %}
+{% block son %}
+<script>
+(function () {
+  var alan = document.querySelector('.bform textarea[name="mesaj"]'), sayac = document.getElementById("bd-sayac");
+  if (!alan || !sayac) return;
+  var en = parseInt(alan.getAttribute("maxlength"), 10);
+  var yaz = function () {
+    var n = alan.value.length;
+    sayac.textContent = n ? n + " / " + en : "";
+    sayac.classList.toggle("az-kaldi", n > en - 100);
+  };
+  alan.addEventListener("input", yaz);
+  yaz();
+})();
+</script>
 {% endblock %}

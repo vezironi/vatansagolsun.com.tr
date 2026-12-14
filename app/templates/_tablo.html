@@ -1,24 +1,42 @@
-<table>
-  <thead><tr><th>Ad Soyad</th><th>Şehadet Tarihi</th><th>Görev</th><th class="h-m">Memleket</th><th class="h-m">Kurum</th></tr></thead>
+<div class="liste-kart">
+<table class="sehit-tablo">
+  <thead><tr><th>Şehit</th><th>Şehadet</th><th>Görev</th><th class="h-m">Kurum</th><th class="t-ok-h" aria-hidden="true"></th></tr></thead>
   <tbody>
     {% for k in sayfa_sonucu.kayitlar %}
     <tr data-id="{{ k.id }}">
-      <td class="name">{{ k.gorunen_ad }}</td>
-      <td>{{ k|tarih_metni }}</td>
-      <td>{% if k.gorev %}<span class="tag r-{{ k.kategori }}">{{ k.gorev }}</span>{% endif %}</td>
-      <td class="h-m">{{ k.memleket or "" }}</td>
-      <td class="h-m">{{ k.kurum or "" }}</td>
+      <td class="t-kisi"><div class="t-kisi-ic">
+        <span class="t-kisi-metin">
+          <a class="t-ad" href="{{ k.url }}">{{ k.gorunen_ad }}</a>
+          {% if k.memleket %}<span class="t-alt"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11Z"/><circle cx="12" cy="10" r="2.3"/></svg>{{ k.memleket }}</span>{% endif %}
+        </span>
+      </div></td>
+      <td class="t-tarih">
+        {% set tarih = k|tarih_metni %}
+        <span class="t-tarih-ana">{{ tarih or "—" }}</span>
+        {% if k.yil %}{% set fark = bugun_tarihi.year - k.yil %}<span class="t-alt">{{ "Bu yıl" if fark == 0 else fark ~ " yıl önce" }}</span>{% endif %}
+      </td>
+      <td class="t-gorev">{% if k.gorev %}<span class="tag r-{{ k.kategori }}">{{ k.gorev }}</span>{% endif %}</td>
+      <td class="h-m t-kurum">{{ k.kurum or "" }}</td>
+      <td class="t-ok" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m9.5 6 6 6-6 6"/></svg></td>
     </tr>
     {% else %}
-    <tr><td colspan="5" class="bos">Kayıt yok.</td></tr>
+    <tr class="t-bos-satir"><td colspan="5" class="bos">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <span>Bu seçimde kayıt yok.</span>
+    </td></tr>
     {% endfor %}
   </tbody>
 </table>
+</div>
 {% if sayfa_sayisi > 1 %}
-<div class="pager">
+<nav class="pager" aria-label="Sayfalar">
+  {% if onceki %}<a class="pager-ok" href="{{ onceki }}" aria-label="Önceki sayfa"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></a>
+  {% else %}<span class="pager-ok pasif" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6"/></svg></span>{% endif %}
   {% for n, href in sayfalar %}
     {% if n is none %}<span class="gap">…</span>
-    {% else %}<a href="{{ href }}" class="{{ 'on' if n == sayfa else '' }}">{{ n }}</a>{% endif %}
+    {% else %}<a href="{{ href }}" class="{{ 'on' if n == sayfa else '' }}"{% if n == sayfa %} aria-current="page"{% endif %}>{{ n }}</a>{% endif %}
   {% endfor %}
-</div>
+  {% if sonraki %}<a class="pager-ok" href="{{ sonraki }}" aria-label="Sonraki sayfa"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></a>
+  {% else %}<span class="pager-ok pasif" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m9.5 6 6 6-6 6"/></svg></span>{% endif %}
+</nav>
 {% endif %}

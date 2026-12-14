@@ -1,8 +1,17 @@
 {% extends "base.html" %}
 {% block baslik %}Teşekkürler — vatansagolsun{% endblock %}
+{% block meta %}<meta name="robots" content="noindex">{% endblock %}
 {% block icerik %}
-<div class="wrap page">
-  <h1 class="ptitle">Teşekkürler, bildiriminiz incelenecek.</h1>
-  <p class="pnote"><a class="ul" href="/">Ana sayfaya dön</a></p>
+<div class="wrap wh">
+  <section class="bd-tesekkur" aria-labelledby="bd-tesekkur-baslik">
+    <span class="bd-tamam" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span>
+    <h1 id="bd-tesekkur-baslik" class="ptitle">Teşekkürler, bildiriminiz incelenecek.</h1>
+    <p class="yd-aciklama">Bildiriminiz bize ulaştı. Elle kontrol edip gerekiyorsa kaydı düzelteceğiz{% if sehit %}: <b>{{ sehit.gorunen_ad }}</b>{% endif %}.</p>
+    <div class="bd-tesekkur-dugmeler">
+      {% if sehit %}<a class="tc-bugun" href="{{ sehit.url }}">Kayda dön</a>{% endif %}
+      <a class="{{ 'wh-ana' if sehit else 'tc-bugun' }}" href="/">Ana sayfaya dön</a>
+      <a class="wh-ana" href="/bildir">Yeni bildirim</a>
+    </div>
+  </section>
 </div>
 {% endblock %}

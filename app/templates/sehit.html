@@ -2,29 +2,112 @@
 {% block baslik %}{{ sehit.gorunen_ad }} — vatansagolsun{% endblock %}
 {% block meta %}<meta name="description" content="{{ sehit.gorunen_ad }}{% if sehit.gorev %}, {{ sehit.gorev }}{% endif %}{% if tarih %} — {{ tarih }}{% endif %}{% if sehit.memleket %} — {{ sehit.memleket }}{% endif %}. Mekânı cennet olsun.">{% endblock %}
 {% block icerik %}
-<div class="wrap page">
-  {% if sehit.fotograf_url and sehit.fotograf_url.startswith(("http://", "https://")) %}
-  <img class="foto" src="{{ sehit.fotograf_url }}" alt="{{ sehit.gorunen_ad }}" referrerpolicy="no-referrer" onerror="this.hidden=true">
-  {% endif %}
-  <h1 class="pname">{{ sehit.gorunen_ad }}</h1>
-  {% if sehit.gorev %}<div class="role">{{ sehit.gorev }}</div>{% endif %}
-  <dl class="info">
-    {% if tarih %}<dt>Şehadet tarihi</dt><dd>{{ tarih }}</dd>{% endif %}
-    {% if sehit.sehadet_yeri %}<dt>Şehadet yeri</dt><dd>{{ sehit.sehadet_yeri }}</dd>{% endif %}
-    {% if sehit.memleket %}<dt>Memleket</dt><dd>{{ sehit.memleket }}</dd>{% endif %}
-    {% if sehit.baba_adi %}<dt>Baba adı</dt><dd>{{ sehit.baba_adi }}</dd>{% endif %}
-    {% if sehit.dogum_yili %}<dt>Doğum yılı</dt><dd>{{ sehit.dogum_yili }}</dd>{% endif %}
-    {% if sehit.kurum %}<dt>Kurum</dt><dd>{{ sehit.kurum }}</dd>{% endif %}
-    {% if sehit.donem %}<dt>Dönem</dt><dd>{{ sehit.donem }}</dd>{% endif %}
-    {% if sehit.lakap and sehit.soyad %}<dt>Lakap</dt><dd>{{ sehit.lakap }}</dd>{% endif %}
+{% set foto_var = sehit.fotograf_url and sehit.fotograf_url.startswith(("http://", "https://")) %}
+<div class="wrap sh">
+  <a class="sh-geri" href="/">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>Arşive dön
+  </a>
+
+  <section class="sh-ust" aria-labelledby="sh-ad">
+    <div class="sh-portre{{ '' if foto_var else ' yok' }}">
+      {% if foto_var %}<img class="foto" src="{{ sehit.fotograf_url }}" alt="{{ sehit.gorunen_ad }}" referrerpolicy="no-referrer" onerror="this.parentNode.classList.add('yok');this.remove()">{% endif %}
+      <svg class="sh-ay" viewBox="225 200 565 400" aria-hidden="true">
+        <mask id="sh-hilal"><rect x="225" y="200" width="565" height="400" fill="#fff"/><circle cx="475" cy="400" r="160" fill="#000"/></mask>
+        <circle cx="425" cy="400" r="200" fill="currentColor" mask="url(#sh-hilal)"/>
+        <polygon fill="currentColor" points="583.334,400 764.235,458.779 652.431,304.894 652.431,495.106 764.235,341.221"/>
+      </svg>
+    </div>
+    <div class="sh-kimlik">
+      {% if bugun_yil_donumu and yil_farki %}<span class="tcard-yil">Bugün şehadetinin {{ yil_farki }}. yıl dönümü</span>
+      {% elif yil_farki is not none %}<span class="sh-fark">{{ "Bu yıl" if yil_farki == 0 else yil_farki ~ " yıl önce" }}</span>{% endif %}
+      <h1 class="pname" id="sh-ad">{{ sehit.gorunen_ad }}</h1>
+      <p class="sh-dua">Mekânı cennet olsun.</p>
+      <div class="sh-dugmeler">
+        <button type="button" class="sh-dugme sh-paylas" data-baslik="{{ sehit.gorunen_ad }} — Vatan Sağ Olsun">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5.5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="18.5" r="2.5"/><path d="m8.2 10.8 7.6-4.1M8.2 13.2l7.6 4.1"/></svg>
+          <span>Paylaş</span>
+        </button>
+        <a class="sh-dugme sh-ikincil" href="/bildir?sehit={{ sehit.id }}">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></svg>
+          <span>Bu kayıtta hata var mı? Bildir</span>
+        </a>
+      </div>
+    </div>
+  </section>
+
+  {% set satirlar = [
+    ("takvim", "Şehadet tarihi", uzun_tarih), ("konum", "Şehadet yeri", sehit.sehadet_yeri),
+    ("rozet", "Görev", sehit.gorev), ("kurum", "Kurum", sehit.kurum),
+    ("ev", "Memleket", sehit.memleket), ("kisi", "Baba adı", sehit.baba_adi),
+    ("pasta", "Doğum yılı", sehit.dogum_yili), ("yildiz", "Dönem", sehit.donem),
+    ("etiket", "Lakap", sehit.lakap if sehit.soyad else None),
+  ] %}
+  {% set ikonlar = {
+    "takvim": '<rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 10h16M9 3v4M15 3v4"/>',
+    "konum": '<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11Z"/><circle cx="12" cy="10" r="2.3"/>',
+    "rozet": '<path d="M12 3 5 6v5.5c0 4.3 3 7.9 7 9.5 4-1.6 7-5.2 7-9.5V6Z"/><path d="m9.2 12 2 2 3.8-4"/>',
+    "kurum": '<path d="M4 20h16M5 20V10l7-5 7 5v10M9 20v-5h6v5"/>',
+    "ev": '<path d="M4 11 12 4l8 7"/><path d="M6 10v10h12V10"/>',
+    "kisi": '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c1-3.5 3.8-5 7-5s6 1.5 7 5"/>',
+    "pasta": '<path d="M4 20h16M5 20v-7h14v7M8 13V9h8v4M12 9V5"/>',
+    "yildiz": '<path d="m12 4 2.3 4.8 5.2.7-3.8 3.6.9 5.2L12 15.8 7.4 18.3l.9-5.2-3.8-3.6 5.2-.7Z"/>',
+    "etiket": '<path d="M3.5 12.5V4.5h8l9 9-8 8Z"/><circle cx="8" cy="9" r="1.5"/>',
+  } %}
+  {% set dolu = satirlar | selectattr(2) | list %}
+  {% if dolu %}
+  <dl class="m-bilgi sh-bilgi">
+    {% for ikon, ad, deger in dolu %}
+    <div class="m-kutu">
+      <span class="m-kutu-ikon"><svg viewBox="0 0 24 24" aria-hidden="true">{{ ikonlar[ikon] | safe }}</svg></span>
+      <div><dt>{{ ad }}</dt><dd>{{ deger }}</dd></div>
+    </div>
+    {% endfor %}
   </dl>
-  {% if sehit.sehadet_olayi %}<div class="olay"><h4>Şehadeti</h4><p>{{ sehit.sehadet_olayi }}</p></div>{% endif %}
-  {% if kaynaklar %}
-  <div class="src">Kaynak:
-    {% for k in kaynaklar %}<a href="{{ k.url }}" rel="noopener nofollow" target="_blank">{{ k.baslik or k.kaynak_adi }}</a>{% if not loop.last %}, {% endif %}{% endfor %}
-  </div>
   {% endif %}
-  <div class="rip">Mekânı cennet olsun.</div>
-  <p class="pnote"><a class="ul" href="/bildir?sehit={{ sehit.id }}">Bu kayıtta hata var mı? Bildir</a> · <a class="ul" href="/">Ana sayfa</a></p>
+
+  {% if sehit.sehadet_olayi %}
+  <section class="wh-kart sh-olay" aria-labelledby="sh-olay-baslik">
+    <h2 id="sh-olay-baslik">Şehadeti</h2>
+    <p>{{ sehit.sehadet_olayi }}</p>
+  </section>
+  {% endif %}
+
+  {% if kaynaklar %}
+  <section class="wh-kart sh-kaynak" aria-labelledby="sh-kaynak-baslik">
+    <h2 id="sh-kaynak-baslik">Kaynak</h2>
+    <ul class="hk-kaynaklar">
+      {% for k in kaynaklar %}
+      <li><a href="{{ k.url }}" rel="noopener nofollow" target="_blank"><span class="hk-kaynak-ad">{{ k.baslik or k.kaynak_adi }}</span>
+        <svg class="sh-dis" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></a></li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
 </div>
+{% include "_bugun.html" %}
+{% endblock %}
+{% block son %}
+<script>
+(function () {
+  var dugme = document.querySelector(".sh-paylas");
+  if (!dugme) return;
+  var yazi = dugme.querySelector("span");
+  dugme.addEventListener("click", function () {
+    var adres = location.href.split("#")[0];
+    var bitti = function () {
+      yazi.textContent = "Bağlantı kopyalandı";
+      setTimeout(function () { yazi.textContent = "Paylaş"; }, 1800);
+    };
+    if (navigator.share) {
+      navigator.share({ title: dugme.dataset.baslik, url: adres }).catch(function () {});
+    } else if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(adres).then(bitti, function () {});
+    } else {
+      var alan = document.createElement("textarea");
+      alan.value = adres; document.body.appendChild(alan); alan.select();
+      document.execCommand("copy"); alan.remove(); bitti();
+    }
+  });
+})();
+</script>
 {% endblock %}

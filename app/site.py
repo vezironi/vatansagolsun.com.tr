@@ -1,6 +1,7 @@
 """Herkese açık site sayfaları."""
 import calendar
 import json
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Annotated
 from urllib.parse import urlencode
@@ -11,7 +12,7 @@ from fastapi.templating import Jinja2Templates
 from slowapi import Limiter
 from sqlalchemy.orm import Session
 
-from app import bannerlar, repo, webhooks
+from app import bannerlar, olaylar, repo, webhooks
 from app.config import get_settings
 from app.dates import bugun
 from app.db import get_session
@@ -27,6 +28,7 @@ AYLAR = [
 templates = Jinja2Templates(directory=str(Path(__file__).resolve().parent / "templates"))
 templates.env.globals["ayarlar"] = get_settings  # şablonlar çağrı anındaki ayarları okur (müzik çalar vb.)
 templates.env.globals["statik"] = statik
+templates.env.globals["bugun"] = bugun  # footer telif yılı
 router = APIRouter()
 Oturum = Annotated[Session, Depends(get_session)]
 
@@ -40,6 +42,17 @@ def tarih_metni(sehit: Sehit) -> str:
 
 
 templates.env.filters["tarih_metni"] = tarih_metni
+
+
+def uzun_tarih(sehit: Sehit) -> str:
+    """"10 Aralık 2016" biçimi; yalnızca yılı biliniyorsa yıl, hiç bilinmiyorsa boş."""
+    if sehit.tarih_hassasiyeti == Hassasiyet.tam and sehit.sehadet_tarihi:
+        t = sehit.sehadet_tarihi
+        return f"{t.day} {AYLAR[t.month - 1]} {t.year}"
+    return tarih_metni(sehit)
+
+
+templates.env.filters["uzun_tarih"] = uzun_tarih
 
 
 def _yil_coz(ham: str | None, varsayilan: int) -> tuple[str, repo.YilFiltre]:
@@ -92,8 +105,15 @@ def ana_sayfa(
         )
     ]
 
-    yillar = [(str(y), str(y)) for y in range(bugun_tarihi.year, 1999, -1)]
-    yillar += [("2000-oncesi", "2000 öncesi"), ("tumu", "Tümü")]
+    yillar = [("tumu", "Tümü")]
+    yillar += [(str(y), str(y)) for y in range(bugun_tarihi.year, 1999, -1)]
+    yillar += [("2000-oncesi", "2000 öncesi")]
+
+    # Yıl çiplerindeki sayılar: arama varsa aramanın yıllara dağılımı
+    dagilim = repo.yil_sayilari(s, q=q or None)
+    sayilar = {str(y): n for y, n in dagilim.items() if y is not None and y >= 2000}
+    sayilar["2000-oncesi"] = sum(n for y, n in dagilim.items() if y is None or y < 2000)
+    sayilar["tumu"] = sum(dagilim.values())
 
     def adres(**degisenler) -> str:
         parametreler = {"yil": secili_yil, **degisenler}
@@ -104,7 +124,11 @@ def ana_sayfa(
     sayfalar = [
         (n, adres(sayfa=n) if n else None) for n in _sayfa_numaralari(sayfa_no, sayfa_sayisi)
     ]
-    yil_baglantilari = [(etiket, adres(yil=deger), deger == secili_yil) for deger, etiket in yillar]
+    yil_baglantilari = [
+        {"deger": deger, "etiket": etiket, "href": adres(yil=deger),
+         "secili": deger == secili_yil, "sayi": sayilar.get(deger, 0)}
+        for deger, etiket in yillar
+    ]
     etiket_sozlugu = dict(yillar)
 
     return templates.TemplateResponse(
@@ -123,6 +147,8 @@ def ana_sayfa(
             "sayfa": sayfa_no,
             "sayfa_sayisi": sayfa_sayisi,
             "sayfalar": sayfalar,
+            "onceki": adres(sayfa=sayfa_no - 1) if sayfa_no > 1 else None,
+            "sonraki": adres(sayfa=sayfa_no + 1) if sayfa_no < sayfa_sayisi else None,
         },
     )
 
@@ -145,17 +171,35 @@ def sehit_sayfasi(request: Request, slug_id: str, s: Oturum):
     kaynaklar = [
         k for k in sehit.kaynaklar if k.url and k.url.lower().startswith(("http://", "https://"))
     ]
+    bugun_tarihi = bugun()
+    ayni_gun = []
+    if sehit.ay and sehit.gun:
+        ayni_gun = [
+            {"kayit": k, "yil_donumu": bugun_tarihi.year - k.yil}
+            for k in repo.yil_donumu(s, sehit.ay, sehit.gun, artik_yil=calendar.isleap(bugun_tarihi.year))
+            if k.id != sehit.id
+        ][:6]
     return templates.TemplateResponse(
         request,
         "sehit.html",
-        {"sehit": sehit, "kaynaklar": kaynaklar, "tarih": tarih_metni(sehit)},
+        {
+            "sehit": sehit,
+            "kaynaklar": kaynaklar,
+            "tarih": tarih_metni(sehit),
+            "uzun_tarih": uzun_tarih(sehit),
+            "yil_farki": bugun_tarihi.year - sehit.yil if sehit.yil else None,
+            "bugun_yil_donumu": bool(sehit.ay and sehit.gun and (sehit.ay, sehit.gun) == (bugun_tarihi.month, bugun_tarihi.day)),
+            "bugun_kayitlari": ayni_gun,
+            "baslik": f"Aynı gün şehit düşenler · {sehit.gun} {AYLAR[sehit.ay - 1]}" if sehit.ay and sehit.gun else "",
+        },
     )
 
 
 def _ay_gun_coz(ay: str | None, gun: str | None, bugun_tarihi) -> tuple[int, int]:
     a, g = _tam_sayi(ay, 2), _tam_sayi(gun, 2)
-    if a is not None and g is not None and 1 <= a <= 12 and 1 <= g <= calendar.monthrange(2000, a)[1]:
-        return a, g
+    if a is not None and g is not None and 1 <= a <= 12 and 1 <= g <= 31:
+        # ay değişince o ayda olmayan gün (31 Şubat gibi) ayın son gününe çekilir; 2000 artık yıl, 29 Şubat geçerli
+        return a, min(g, calendar.monthrange(2000, a)[1])
     return bugun_tarihi.month, bugun_tarihi.day
 
 
@@ -169,12 +213,20 @@ def yil_donumleri(request: Request, s: Oturum, ay: str | None = None, gun: str |
     ]
     metin = f"{g} {AYLAR[a - 1]}"
     bugun_mu = (a, g) == (bugun_tarihi.month, bugun_tarihi.day)
+
+    def gun_adresi(t: date) -> str:
+        return "/yil-donumleri?" + urlencode({"gun": t.day, "ay": t.month})
+
+    secili = date(2000, a, g)  # 2000 artık yıl: 29 Şubat'tan önceki/sonraki gün de doğru çıkar
     return templates.TemplateResponse(
         request,
         "yil_donumleri.html",
         {
             "ay": a,
             "gun": g,
+            "onceki_gun": gun_adresi(secili - timedelta(days=1)),
+            "sonraki_gun": gun_adresi(secili + timedelta(days=1)),
+            "bugun_mu": bugun_mu,
             "aylar": list(enumerate(AYLAR, start=1)),
             "gunler": range(1, 32),
             "bugun_kayitlari": kayitlar,
@@ -186,8 +238,8 @@ def yil_donumleri(request: Request, s: Oturum, ay: str | None = None, gun: str |
 
 
 @router.get("/hakkinda")
-def hakkinda(request: Request):
-    return templates.TemplateResponse(request, "hakkinda.html", {})
+def hakkinda(request: Request, s: Oturum):
+    return templates.TemplateResponse(request, "hakkinda.html", {"istatistik": repo.istatistik(s, bugun())})
 
 
 @router.get("/bannerlar")
@@ -282,7 +334,12 @@ def bildir_router_olustur(limiter: Limiter) -> APIRouter:
         repo.bildirim_ekle(
             s, mesaj=mesaj, iletisim=iletisim or None, sehit_id=kayit.id if kayit else None
         )
-        return templates.TemplateResponse(request, "bildir_tesekkur.html", {})
+        olaylar.kaydet(
+            s, "bildirim.yeni",
+            f"Yeni hatalı kayıt bildirimi{': ' + kayit.gorunen_ad if kayit else ''}", kaynak="site",
+            ayrinti=mesaj, hedef=f"/panel/sehit/{kayit.id}" if kayit else "/panel/bildirimler",
+        )
+        return templates.TemplateResponse(request, "bildir_tesekkur.html", {"sehit": kayit})
 
     return router
 
@@ -332,6 +389,11 @@ def webhook_router_olustur(limiter: Limiter) -> APIRouter:
             kayit = webhooks.kayit_ekle(s, url=url, ad=ad, eposta=eposta, davet=davet)
         except webhooks.WebhookHatasi as hata:
             return _webhook_sayfasi(request, hata=str(hata), form=form, status_code=400)
+        olaylar.kaydet(
+            s, "webhook.basvuru", f"Yeni webhook başvurusu: {kayit.webhook.ad or 'Adsız'}", kaynak="site",
+            ayrinti=f"Tür: {'Discord' if kayit.webhook.tur == webhooks.WebhookTuru.discord else 'JSON'} · onay bekliyor",
+            hedef=f"/panel/webhooklar#webhook-{kayit.webhook.id}",
+        )
         return templates.TemplateResponse(request, "webhook_eklendi.html", {
             "webhook": kayit.webhook, "silme_anahtari": kayit.silme_anahtari,
             "genel": kayit.webhook.tur == webhooks.WebhookTuru.genel, "imza_basligi": webhooks.IMZA_BASLIGI,
@@ -341,6 +403,7 @@ def webhook_router_olustur(limiter: Limiter) -> APIRouter:
     @limiter.limit(WEBHOOK_SINIRI)
     def webhook_sil(request: Request, s: Oturum, anahtar: Annotated[str, Form()] = ""):
         if webhooks.anahtarla_sil(s, anahtar):
+            olaylar.kaydet(s, "webhook.sil", "Ziyaretçi bir webhook'u silme anahtarıyla sildi", kaynak="site")
             return _webhook_sayfasi(request, silme_sonucu="Webhook silindi; artık bildirim gönderilmeyecek.")
         return _webhook_sayfasi(request, hata="Bu silme anahtarına ait bir webhook bulunamadı.", status_code=400)
 

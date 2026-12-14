@@ -1,46 +1,83 @@
 {% extends "base.html" %}
 {% block icerik %}
+{% include "_kapak.html" %}
 {% include "_bugun.html" %}
 
 <div class="wrap">
-  <div class="hero">
-    <div class="flagline"></div>
-    <div class="stats">
-      <div class="stat"><div class="num">{{ "{:,}".format(istatistik.toplam).replace(",", ".") }}</div><div class="lbl">Toplam Şehit</div></div>
-      <div class="stat"><div class="num">{{ "{:,}".format(istatistik.bu_yil).replace(",", ".") }}</div><div class="lbl">{{ istatistik.yil }} Yılında</div></div>
+  <section class="yil-secici" aria-labelledby="yil-baslik">
+    <div class="yil-ust">
+      <h2 id="yil-baslik">Yıllara göre şehitlerimiz</h2>
+      <p class="yil-ipucu" id="yil-ipucu">Bir yıl seçin; sayılar {{ "aramanızla eşleşen" if q else "o yıldaki" }} kayıtları gösterir.</p>
     </div>
-  </div>
-  <div class="years" id="yillar">
-    {% for etiket, href, secili in yillar %}<a href="{{ href }}" class="{{ 'on' if secili else '' }}">{{ etiket }}</a>{% endfor %}
-  </div>
-  <form id="ara" class="tools" method="get" action="/">
-    <input type="hidden" name="yil" value="{{ secili_yil }}">
-    <div class="ara-kutu">
-      <input class="search" type="search" name="q" value="{{ q }}" placeholder="İsim, il veya görev ara…" aria-label="Ara" autocomplete="off">
-      <button class="ara-temizle" type="button" aria-label="Aramayı temizle"{% if not q %} hidden{% endif %}>×</button>
+    <div class="yil-cerceve">
+      <button class="yil-ok yil-ok-sol" type="button" aria-label="Daha yeni yıllar" tabindex="-1" aria-hidden="true">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg>
+      </button>
+      <nav class="yil-serit" id="yillar" aria-label="Yıl seçimi">
+        {% for y in yillar %}
+        <a href="{{ y.href }}" class="yil-cip{{ ' on' if y.secili }}{{ ' bos' if not y.sayi }}{{ ' yil-cip-ozel' if y.deger in ('tumu', '2000-oncesi') }}"
+           data-yil="{{ y.deger }}"{% if y.secili %} aria-current="true"{% endif %}>
+          <span class="yil-ad">{{ y.etiket }}</span>
+          <span class="yil-sayi">{{ "{:,}".format(y.sayi).replace(",", ".") }}</span>
+        </a>
+        {% if y.deger == "tumu" %}<span class="yil-ayrac" aria-hidden="true"></span>{% endif %}
+        {% endfor %}
+      </nav>
+      <button class="yil-ok yil-ok-sag" type="button" aria-label="Daha eski yıllar" tabindex="-1" aria-hidden="true">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg>
+      </button>
     </div>
+  </section>
+  <div class="liste-ust" id="liste-ust">
     <div class="countline" id="sayim" aria-live="polite">
+      <span>
       {% if secili_yil == "tumu" %}Toplam <b>{{ sayfa_sonucu.toplam }}</b> kayıt
       {% elif secili_yil == "2000-oncesi" %}2000 öncesi <b>{{ sayfa_sonucu.toplam }}</b> kayıt
       {% else %}<b>{{ secili_etiket }}</b> yılında <b>{{ sayfa_sonucu.toplam }}</b> şehit{% endif %}
+      {% if sayfa_sayisi > 1 %}<span class="sayfa-bilgi">· Sayfa {{ sayfa }} / {{ sayfa_sayisi }}</span>{% endif %}
+      </span>
+      {% if q %}
+      <a class="arama-cip" href="/?yil={{ secili_yil }}" aria-label="“{{ q }}” aramasını kaldır">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+        <span>{{ q }}</span>
+        <svg class="arama-cip-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg>
+      </a>
+      {% endif %}
     </div>
-  </form>
+  </div>
   <div id="sonuclar">{% include "_tablo.html" %}</div>
 </div>
 {% endblock %}
 
 {% block son %}
-<div class="modal-bg" id="modal">
-  <div class="modal">
-    <button class="x" type="button" aria-label="Kapat">×</button>
-    <img class="foto" id="m-foto" alt="" referrerpolicy="no-referrer" hidden>
-    <h3 id="m-ad"></h3>
-    <div class="role" id="m-gorev"></div>
-    <dl id="m-dl"></dl>
+<div class="modal-bg" id="modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="m-ad">
+    <button class="x" type="button" aria-label="Kapat">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg>
+    </button>
+    <div class="m-ust">
+      <div class="m-portre yok" id="m-portre">
+        <img class="foto" id="m-foto" alt="" referrerpolicy="no-referrer" hidden>
+        <svg class="m-ay" viewBox="225 200 565 400" aria-hidden="true">
+          <mask id="m-hilal"><rect x="225" y="200" width="565" height="400" fill="#fff"/><circle cx="475" cy="400" r="160" fill="#000"/></mask>
+          <circle cx="425" cy="400" r="200" fill="currentColor" mask="url(#m-hilal)"/>
+          <polygon fill="currentColor" points="583.334,400 764.235,458.779 652.431,304.894 652.431,495.106 764.235,341.221"/>
+        </svg>
+      </div>
+      <div class="m-kimlik">
+        <span class="m-etiketler"><span class="m-fark" id="m-fark"></span></span>
+        <h3 id="m-ad"></h3>
+        <p class="m-dua">Mekânı cennet olsun.</p>
+      </div>
+    </div>
+    <dl class="m-bilgi" id="m-dl"></dl>
     <div class="olay" id="m-olay" hidden><h4>Şehadeti</h4><p></p></div>
-    <div class="src" id="m-kaynak"></div>
-    <div class="rip">Mekânı cennet olsun.</div>
-    <div class="kayit-link"><a id="m-link" href="#">Kayıt sayfası</a></div>
+    <div class="m-alt">
+      <div class="src" id="m-kaynak"></div>
+      <a class="m-kayit" id="m-link" href="#">Kayıt sayfası
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+      </a>
+    </div>
   </div>
 </div>
 <script src="{{ statik('site.js') }}"></script>

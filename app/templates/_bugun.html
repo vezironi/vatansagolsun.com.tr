@@ -1,19 +1,32 @@
 {% if bugun_kayitlari %}
 <div class="wrap">
-  <div class="today">
+  <section class="today" aria-labelledby="bugun-baslik">
     <div class="head">
-      <h2>{{ baslik | default("Bugün, " ~ bugun_metni) }}</h2>
+      <h2 id="bugun-baslik">{{ baslik | default("Bugün, " ~ bugun_metni) }}</h2>
       <div class="sub">2000 yılından bu yana bu tarihte şehit düşenler</div>
     </div>
     <div class="today-grid">
-      {% for b in bugun_kayitlari %}
-      <div class="tcard" data-id="{{ b.kayit.id }}">
-        <span class="y">{% if b.yil_donumu > 0 %}{{ b.yil_donumu }}. yıl dönümü{% else %}Bugün{% endif %}</span>
-        <div class="n">{{ b.kayit.gorunen_ad }}</div>
-        <div class="m">{{ b.kayit|tarih_metni }}{% if b.kayit.gorev %} · {{ b.kayit.gorev }}{% endif %}{% if b.kayit.memleket %}<br>{{ b.kayit.memleket }}{% endif %}</div>
-      </div>
+      {% for b in bugun_kayitlari %}{% set k = b.kayit %}
+      <a class="tcard" href="{{ k.url }}" data-id="{{ k.id }}">
+        <span class="tcard-foto{{ ' yok' if not k.fotograf_url }}">
+          {% if k.fotograf_url %}<img src="{{ k.fotograf_url }}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">{% endif %}
+          <svg class="tcard-ay" viewBox="225 200 565 400" aria-hidden="true">
+            <mask id="tcard-hilal-{{ loop.index }}"><rect x="225" y="200" width="565" height="400" fill="#fff"/><circle cx="475" cy="400" r="160" fill="#000"/></mask>
+            <circle cx="425" cy="400" r="200" fill="currentColor" mask="url(#tcard-hilal-{{ loop.index }})"/>
+            <polygon fill="currentColor" points="583.334,400 764.235,458.779 652.431,304.894 652.431,495.106 764.235,341.221"/>
+          </svg>        </span>
+        <span class="tcard-govde">
+          <span class="tcard-yil">{% if b.yil_donumu > 0 %}{{ b.yil_donumu }}. yıl dönümü{% else %}Bugün{% endif %}</span>
+          <span class="tcard-ad">{{ k.gorunen_ad }}</span>
+          {% if k.gorev %}<span class="tcard-gorev">{{ k.gorev }}</span>{% endif %}
+          <span class="tcard-meta">
+            {% set tarih = k|uzun_tarih %}{% if tarih %}<span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>{{ tarih }}</span>{% endif %}
+            {% set yer = k.sehadet_yeri or k.memleket %}{% if yer %}<span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11Z"/><circle cx="12" cy="10" r="2.3"/></svg>{{ yer }}</span>{% endif %}
+          </span>
+        </span>
+      </a>
       {% endfor %}
     </div>
-  </div>
+  </section>
 </div>
 {% endif %}

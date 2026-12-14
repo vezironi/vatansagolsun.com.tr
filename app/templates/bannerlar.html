@@ -1,27 +1,58 @@
 {% extends "base.html" %}
 {% block baslik %}Bannerlar — vatansagolsun{% endblock %}
 {% block icerik %}
-<div class="wrap page prose bannerlar">
-  <h1 class="ptitle">Bannerlar</h1>
-  <p>Şehitlerimizi kendi sitenizde de anmak için aşağıdaki bannerları kullanabilirsiniz. <b>Bant</b> biçimi sayfanın
-    üstüne ya da altına, <b>kart</b> (300×250) biçimi kenar çubuğuna, yazı arasına ya da sayfa sonuna uygundur.
-    Her bannerın altındaki <b>Kod</b> bölümünden sitenizin altyapısına uygun sürümü kopyalayın.</p>
-  <p><b>Güncel</b> bannerlar her gün kendiliğinden değişir: yeni bir şehidimiz varsa yalnızca onun adı, yoksa bugün
-    şehadetinin yıl dönümü olan şehitlerimizin adları tek tek değişerek, ikisi de yoksa anma yazısı görünür.
-    <b>Sabit</b> bannerlar hiçbir dış dosyaya ihtiyaç duymaz.</p>
+{% set BICIMLER = {"bant": "Bant", "kart": "Kart · 300×250", "rozet": "Rozet · 140×140", "kose": "Köşe"} %}
+<div class="wrap yd-ust">
+  <div class="yd-baslik">
+    <h1 class="ptitle">Bannerlar</h1>
+    <p class="yd-aciklama">Şehitlerimizi kendi sitenizde de anın: bir banner seçin, sitenizin altyapısına uygun kodu kopyalayıp yapıştırın.</p>
+  </div>
+</div>
+
+<div class="wrap bannerlar">
+  <div class="bn-bilgi">
+    <div class="bn-bilgi-kutu">
+      <span class="bn-etiket guncel">Güncel</span>
+      <p>Her gün kendiliğinden değişir: yeni bir şehidimiz varsa yalnızca onun adı, yoksa bugün şehadetinin yıl dönümü olan
+        şehitlerimizin adları tek tek değişerek, ikisi de yoksa anma yazısı görünür.</p>
+    </div>
+    <div class="bn-bilgi-kutu">
+      <span class="bn-etiket">Sabit</span>
+      <p>Hiçbir dış dosyaya ihtiyaç duymaz; kod doğrudan sayfanıza gömülür ve her zaman aynı görünür.</p>
+    </div>
+    <div class="bn-bilgi-kutu">
+      <span class="bn-etiket">Biçimler</span>
+      <p><b>Bant</b> sayfanın üstüne ya da altına, <b>kart</b> (300×250) kenar çubuğuna ya da yazı arasına,
+        <b>köşe</b> ve <b>rozet</b> sayfanın bir köşesine uygundur.</p>
+    </div>
+  </div>
+
+  <nav class="bn-hizli" aria-label="Bannerlar">
+    {% for kart in kartlar %}<a href="#{{ kart.banner.kod }}" data-hedef="{{ kart.banner.kod }}">{{ kart.banner.ad }}</a>{% endfor %}
+  </nav>
 
   {% for kart in kartlar %}
-  <section class="banner-kart" id="{{ kart.banner.kod }}">
-    <h2>{{ kart.banner.ad }}</h2>
-    <p class="banner-aciklama">{{ kart.banner.aciklama }}</p>
+  <section class="banner-kart" id="{{ kart.banner.kod }}" aria-labelledby="bn-{{ kart.banner.kod }}">
+    <div class="bn-kart-ust">
+      <div>
+        <h2 id="bn-{{ kart.banner.kod }}">{{ kart.banner.ad }}</h2>
+        <p class="banner-aciklama">{{ kart.banner.aciklama }}</p>
+      </div>
+      <div class="bn-etiketler">
+        <span class="bn-etiket{{ ' guncel' if kart.banner.tur == 'guncel' }}">{{ "Güncel" if kart.banner.tur == "guncel" else "Sabit" }}</span>
+        <span class="bn-etiket">{{ BICIMLER.get(kart.banner.bicim, kart.banner.bicim) }}</span>
+      </div>
+    </div>
     {% if kart.varyantlar|length > 1 %}
     <div class="varyant-secici" role="radiogroup" aria-label="Köşe">
-      <span>Köşe:</span>
-      {% for v in kart.varyantlar %}
-      <button type="button" role="radio" class="varyant-sec{% if loop.first %} on{% endif %}"
-              aria-checked="{{ 'true' if loop.first else 'false' }}"
-              data-varyant="{{ kart.banner.kod }}-{{ v.kod }}">{{ v.ad }}</button>
-      {% endfor %}
+      <span>Köşe</span>
+      <div class="bn-bolmeli">
+        {% for v in kart.varyantlar %}
+        <button type="button" role="radio" class="varyant-sec{% if loop.first %} on{% endif %}"
+                aria-checked="{{ 'true' if loop.first else 'false' }}"
+                data-varyant="{{ kart.banner.kod }}-{{ v.kod }}">{{ v.ad }}</button>
+        {% endfor %}
+      </div>
     </div>
     {% endif %}
     {% for v in kart.varyantlar %}
@@ -29,19 +60,25 @@
     <div class="varyant" id="varyant-{{ on }}"{% if not loop.first %} hidden{% endif %}>
       <div class="banner-onizleme onizleme-{{ kart.banner.bicim }}">{{ v.onizleme|safe }}</div>
 
-      <h3>Kod</h3>
-      <div class="kod-sekmeleri" role="tablist" aria-label="{{ kart.banner.ad }} kodu">
-        {% for s in v.sekmeler %}
-        <button type="button" role="tab" class="kod-sekme{% if loop.first %} on{% endif %}"
-                aria-selected="{{ 'true' if loop.first else 'false' }}"
-                aria-controls="kod-{{ on }}-{{ s.kod }}"
-                data-hedef="kod-{{ on }}-{{ s.kod }}">{{ s.ad }}</button>
-        {% endfor %}
+      <div class="bn-kod-ust">
+        <h3>Kod</h3>
+        <div class="kod-sekmeleri bn-bolmeli" role="tablist" aria-label="{{ kart.banner.ad }} kodu">
+          {% for s in v.sekmeler %}
+          <button type="button" role="tab" class="kod-sekme{% if loop.first %} on{% endif %}"
+                  aria-selected="{{ 'true' if loop.first else 'false' }}"
+                  aria-controls="kod-{{ on }}-{{ s.kod }}"
+                  data-hedef="kod-{{ on }}-{{ s.kod }}">{{ s.ad }}</button>
+          {% endfor %}
+        </div>
       </div>
       {% for s in v.sekmeler %}
       <div class="kod-alani" role="tabpanel" id="kod-{{ on }}-{{ s.kod }}"{% if not loop.first %} hidden{% endif %}>
-        <button type="button" class="kopyala" data-kaynak="kod-{{ on }}-{{ s.kod }}-metin">Kopyala</button>
-        <pre><code id="kod-{{ on }}-{{ s.kod }}-metin">{{ s.icerik }}</code></pre>
+        <button type="button" class="kopyala" data-kaynak="kod-{{ on }}-{{ s.kod }}-metin">
+          <svg class="kopyala-ikon" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>
+          <svg class="tamam-ikon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>
+          <span>Kopyala</span>
+        </button>
+        <pre><code id="kod-{{ on }}-{{ s.kod }}-metin" data-dil="{{ s.kod }}">{{ s.icerik }}</code></pre>
       </div>
       {% endfor %}
     </div>
@@ -51,6 +88,7 @@
 </div>
 {% endblock %}
 {% block son %}
+<script src="{{ statik('vurgu.js') }}"></script>
 <script>
 document.querySelectorAll(".banner-kart").forEach(function (kart) {
   var secenekler = kart.querySelectorAll(".varyant-sec");
@@ -79,20 +117,40 @@ document.querySelectorAll(".varyant").forEach(function (kart) {
   });
 });
 document.querySelectorAll(".kopyala").forEach(function (dugme) {
+  var yazi = dugme.querySelector("span");
   dugme.addEventListener("click", function () {
     var metin = document.getElementById(dugme.dataset.kaynak).textContent;
     var bitti = function () {
-      dugme.textContent = "Kopyalandı";
-      setTimeout(function () { dugme.textContent = "Kopyala"; }, 1500);
+      yazi.textContent = "Kopyalandı";
+      dugme.classList.add("tamam");
+      setTimeout(function () { yazi.textContent = "Kopyala"; dugme.classList.remove("tamam"); }, 1600);
     };
-    if (navigator.clipboard && window.isSecureContext) {
-      navigator.clipboard.writeText(metin).then(bitti);
-    } else {
+    var eskiYontem = function () {
       var alan = document.createElement("textarea");
       alan.value = metin; document.body.appendChild(alan); alan.select();
       document.execCommand("copy"); alan.remove(); bitti();
+    };
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(metin).then(bitti, eskiYontem);  // izin reddedilirse eski yöntem
+    } else {
+      eskiYontem();
     }
   });
 });
+// hızlı geçiş: ekrandaki bannerın çipi işaretlenir
+(function () {
+  var cipler = {};
+  document.querySelectorAll(".bn-hizli a").forEach(function (a) { cipler[a.dataset.hedef] = a; });
+  if (!("IntersectionObserver" in window)) return;
+  var gozcu = new IntersectionObserver(function (girdiler) {
+    girdiler.forEach(function (g) {
+      if (!g.isIntersecting) return;
+      Object.keys(cipler).forEach(function (k) { cipler[k].classList.toggle("on", k === g.target.id); });
+      var c = cipler[g.target.id];
+      if (c) c.parentNode.scrollTo({ left: c.offsetLeft - 16, behavior: "smooth" });
+    });
+  }, { rootMargin: "-40% 0px -55% 0px" });
+  document.querySelectorAll(".banner-kart").forEach(function (b) { gozcu.observe(b); });
+})();
 </script>
 {% endblock %}

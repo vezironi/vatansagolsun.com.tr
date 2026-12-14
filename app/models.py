@@ -188,3 +188,18 @@ class Webhook(Base):
     # Discord webhook'larında panelden çekilen sunucu/kanal bilgisi (bkz. webhooks.discord_bilgisi_cek)
     discord_bilgisi: Mapped[dict | None] = mapped_column(JSON)
     discord_bilgisi_zamani: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Olay(Base):
+    """Panel ve sitedeki işlemlerin kaydı (panelde "Loglar" sekmesi). Silinmez; yalnızca eklenir."""
+
+    __tablename__ = "olaylar"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    zaman: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_simdi, index=True)
+    kaynak: Mapped[str] = mapped_column(String(20), default="panel")  # panel | site | sistem
+    kullanici: Mapped[str | None] = mapped_column(String(100))  # panel kullanıcısı; site/sistemde boş
+    tur: Mapped[str] = mapped_column(String(50), index=True)  # örn. "kayit.duzenle", "webhook.onay"
+    baslik: Mapped[str] = mapped_column(String(300))
+    ayrinti: Mapped[str | None] = mapped_column(Text)
+    hedef: Mapped[str | None] = mapped_column(String(300))  # ilgili panel sayfası (örn. /panel/sehit/12)
