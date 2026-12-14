@@ -753,3 +753,23 @@ def test_nvidia_429_hiz_siniri_retry_after_tasir_ve_once_gelir():
     with pytest.raises(SaglayiciHizSiniri) as e:
         _cagir(a)
     assert e.value.bekle == 45
+
+
+def test_saglayicilar_verilen_sema_ve_istemi_kullanir_429_hiz_siniri():
+    from app.analiz import SaglayiciHizSiniri
+    from app.yil_tamamla import ARSIV_ISTEMI, ArsivAnalizi
+
+    cevap = ArsivAnalizi(sehit_haberi=False, kisiler=[])
+    o, son = openai_uret(cevap)
+    o.sema, o.sistem_istemi = ArsivAnalizi, ARSIV_ISTEMI
+    assert _cagir(o) is cevap and son["text_format"] is ArsivAnalizi and son["instructions"] == ARSIV_ISTEMI
+    c, son = claude_uret(cevap)
+    c.sema, c.sistem_istemi = ArsivAnalizi, ARSIV_ISTEMI
+    assert _cagir(c) is cevap and son["output_format"] is ArsivAnalizi and son["system"] == ARSIV_ISTEMI
+    gm, son = gemini_uret(cevap.model_dump())
+    gm.sema = ArsivAnalizi
+    assert _cagir(gm) == cevap and son["config"].response_schema is ArsivAnalizi
+    hiz = openai.RateLimitError("slow", response=_yanit(429), body=None)
+    o, _ = openai_uret(hata=hiz)
+    with pytest.raises(SaglayiciHizSiniri):
+        _cagir(o)

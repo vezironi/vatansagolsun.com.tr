@@ -338,7 +338,7 @@ Bir yılın kayıtlarındaki eksik bilgileri internetten tamamlamak, ardından h
 docker compose exec app python -m app.cli yil-tamamla 2026
 ```
 
-Komut NVIDIA'nın ücretsiz modellerini kullanır; `.env` dosyasında `NVIDIA_API_KEY` tanımlı olmalıdır (bkz. "Yapay zekâ analizi"). İki adımda, bu sırayla çalışır:
+Komut yapay zekâ olarak ChatGPT (OpenAI), Gemini, Claude ya da NVIDIA'nın ücretsiz modellerini kullanabilir; `.env` dosyasında en az birinin anahtarı tanımlı olmalıdır (bkz. "Yapay zekâ analizi"). Varsayılan **otomatik**tir: anahtarı olan sağlayıcıların hepsi `ANALIZ_SIRASI` sırasıyla kullanılır; biri hata verirse (anahtar, kredi, kaldırılmış model, istek sınırı) iş sıradakine geçer. Belirli bir sağlayıcı ve model seçmek için `--saglayici` ve `--model` kullanın (kalıcı seçim için `.env`'de `YIL_TAMAMLA_SAGLAYICI=openai` gibi). İki adımda, bu sırayla çalışır:
 
 1. **Önce sizin kayıtlarınız:** O yılın kayıtlarından ad soyadı olan ama rütbe/görev, kurum, şehadet yeri, şehadet olayı eksik olan ya da tarihi yalnızca yıl olarak bilinen her kişi internette aranır (Bing Haberler'de `"Ad Soyad" şehit`). Soyadı geçen haberler okunup yapay zekâya verilir; ad soyadı birebir tutan şehit bulunursa kaydın **bütün boş alanları** (memleket, baba adı, doğum yılı dahil) doldurulur ve bilgi alınan haberler kaydın kaynaklarına eklenir. Dolu bir alan asla değiştirilmez. Bulunan kişi başka bir yılda şehit olmuşsa (adaş) bilgi yazılmaz, kayda inceleme notu düşülür. **Soyadı olmayan** kayıt aranmaz; "İsim eksik" notuyla panelde **Eksik / Hatalı** sekmesine düşer.
 2. **Sonra haber siteleri:** Sabah'ın aylık site haritası arşivinden ve TRT Haber'in "şehit" etiketi sayfalarından o yılın şehitlik haberleri okunur. Sistemde olmayan şehit yeni kayıt olarak eklenir ve **onay bekler** (doğrudan yayına almak için `--yayinla`). Tarihi başka bir yıla ait olan (anma haberindeki eski şehit gibi) ya da soyadı belli olmayan kişi eklenmez.
@@ -350,6 +350,10 @@ Panelde **Eksik / Hatalı** sekmesi seçtiğiniz yılın eksik alanlı ve incele
 Seçenekler:
 
 ```bash
+... yil-tamamla 2026 --saglayici openai                  # yalnızca ChatGPT (OPENAI_MODELI)
+... yil-tamamla 2026 --saglayici openai --model gpt-5-mini  # ChatGPT, belirli model
+... yil-tamamla 2026 --saglayici gemini                  # yalnızca Gemini (ücretsiz katmanı var)
+... yil-tamamla 2026 --saglayici nvidia --model z-ai/glm-5.3-flash
 ... yil-tamamla 2026 --sadece kayit   # yalnızca 1. adım: var olan kayıtları internette ara
 ... yil-tamamla 2026 --sadece haber   # yalnızca 2. adım: haber sitelerinden eksik şehitleri ekle
 ... yil-tamamla 2026 --en-cok 50      # en fazla 50 yapay zekâ çağrısı yap

@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     anthropic_api_key: str = ""  # boşsa SDK kendi kimlik çözümüne bırakılır
     openai_api_key: str = ""  # boşsa OPENAI_API_KEY ortam değişkenine bakılır
     gemini_api_key: str = ""  # boşsa GEMINI_API_KEY / GOOGLE_API_KEY ortam değişkenine bakılır
+    yil_tamamla_saglayici: str = "otomatik"  # yil-tamamla: otomatik | openai | gemini | claude | nvidia
     nvidia_api_key: str = ""  # boşsa NVIDIA_API_KEY ortam değişkenine bakılır (nvapi-...)
     oturum_https: bool = False  # üretimde True: oturum çerezi yalnızca HTTPS ile gider
     destek_url: str = "https://www.buymeacoffee.com/vezironidev"  # sağ alttaki destek kartı; boşsa gizli

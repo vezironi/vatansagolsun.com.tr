@@ -252,10 +252,8 @@ def topla(argv: list[str]) -> int:
 
 
 def yil_tamamla(argv: list[str]) -> int:
-    """Bir yılın kayıtlarını NVIDIA modelleriyle tamamlar ve haber arşivinden eksik şehitleri ekler."""
+    """Bir yılın kayıtlarını yapay zekâyla internetten tamamlar, sonra haberlerden eksik şehitleri ekler."""
     from app import yil_tamamla as yt
-    from app.analiz import NVIDIA_MODELLERI
-    from app.analiz_saglayicilari import NvidiaAnalizci, nvidia_anahtari
     from app.kaynaklar import arsiv
 
     ayril = argparse.ArgumentParser(prog="python -m app.cli yil-tamamla")
@@ -266,6 +264,11 @@ def yil_tamamla(argv: list[str]) -> int:
     ayril.add_argument("--yayinla", action="store_true",
                        help="haberlerden bulunan yeni kişileri onay beklemeden yayına al")
     ayril.add_argument("--bastan", action="store_true", help="işlenenleri unutup baştan başla")
+    ayril.add_argument("--saglayici", choices=["otomatik", *yt.SAGLAYICILAR], default=None,
+                       help="yapay zekâ sağlayıcısı (varsayılan YIL_TAMAMLA_SAGLAYICI, o da yoksa otomatik: "
+                            "anahtarı olanların hepsi ANALIZ_SIRASI sırasıyla, biri hata verirse sıradaki)")
+    ayril.add_argument("--model", default=None,
+                       help="seçilen sağlayıcının modeli (ör. gpt-5-mini); verilmezse .env'deki model")
     ayril.add_argument("--en-cok", type=int, default=None, metavar="N", help="en fazla N model çağrısı yap")
     ayril.add_argument("--aralik", type=float, default=yt.VARSAYILAN_ARALIK, metavar="SN",
                        help=f"iki model çağrısı arasında en az SN saniye (varsayılan {yt.VARSAYILAN_ARALIK:g})")
@@ -274,12 +277,26 @@ def yil_tamamla(argv: list[str]) -> int:
         print(f"Geçersiz yıl: {secenekler.yil}", file=sys.stderr)
         return 2
     ayarlar = get_settings()
-    anahtar = nvidia_anahtari(ayarlar.nvidia_api_key)
-    if not anahtar:
-        print("NVIDIA_API_KEY tanımlı değil (build.nvidia.com/settings/api-keys).", file=sys.stderr)
+    secim = secenekler.saglayici or ayarlar.yil_tamamla_saglayici or "otomatik"
+    if secim not in ("otomatik", *yt.SAGLAYICILAR):
+        print(f"Geçersiz sağlayıcı: {secim}", file=sys.stderr)
+        return 2
+    if secenekler.model and secim == "otomatik":
+        print("--model yalnızca --saglayici ile birlikte kullanılır.", file=sys.stderr)
+        return 2
+    saglayicilar = yt.saglayicilari_kur(ayarlar, secim, secenekler.model)
+    if not saglayicilar:
+        anahtarlar = {"openai": "OPENAI_API_KEY", "gemini": "GEMINI_API_KEY", "claude": "ANTHROPIC_API_KEY",
+                      "nvidia": "NVIDIA_API_KEY (build.nvidia.com/settings/api-keys)"}
+        if secim == "otomatik":
+            print("Hiçbir yapay zekâ anahtarı tanımlı değil: .env dosyasına "
+                  + ", ".join(anahtarlar.values()) + " anahtarlarından en az birini ekleyin.", file=sys.stderr)
+        else:
+            print(f"{yt.SAGLAYICI_ADLARI[secim]} için anahtar tanımlı değil: {anahtarlar[secim]}", file=sys.stderr)
         return 1
-    analizci = NvidiaAnalizci(list(ayarlar.nvidia_modelleri or NVIDIA_MODELLERI), api_anahtari=anahtar,
-                              sema=yt.ArsivAnalizi, sistem_istemi=yt.ARSIV_ISTEMI)
+    yaz = lambda m: print(m, flush=True)  # noqa: E731 - docker exec'te ilerleme anında görünsün
+    analizci = yt.SiraliAnalizci(saglayicilar, yaz=yaz)
+    yaz("Yapay zekâ: " + " → ".join(f"{yt.SAGLAYICI_ADLARI[a.ad]} ({a.model})" for a in saglayicilar))
     from app.kaynaklar import arama
 
     # Kişi araması için arama motoru ve aramada çıkan haber siteleri bu komutta izinlidir. Okunamayan site
@@ -294,8 +311,7 @@ def yil_tamamla(argv: list[str]) -> int:
             sayac = yt.calistir(session, yil=secenekler.yil, g=g, analizci=analizci, ogeler=ogeler,
                                 kayitlar=secenekler.sadece != "haber", yayinla=secenekler.yayinla,
                                 bastan=secenekler.bastan, en_cok=secenekler.en_cok,
-                                aralik=max(secenekler.aralik, 0.0),
-                                yaz=lambda m: print(m, flush=True))  # docker exec'te ilerleme anında görünsün
+                                aralik=max(secenekler.aralik, 0.0), yaz=yaz)
         except KeyboardInterrupt:
             session.rollback()
             print("\nDurduruldu — kaldığı yerden devam için aynı komutu çalıştırın.")
@@ -364,7 +380,8 @@ def main(argv: list[str] | None = None) -> int:
         return yil_tamamla(argv[1:])
     print("Kullanım: python -m app.cli sifre-olustur | ornek-veri [--sil] [--eminim] | "
           "aktar <egm|sg|kahramanlar|sehitlerimiz|temmuz15|hepsi> [--bastan] | aktarim-durumu | sehitlerimiz-kontrol | topla [--kaynak KOD] | "
-          "yil-tamamla <yıl> [--sadece haber|kayit] [--yayinla] [--bastan] [--en-cok N] | nvidia-modeller", file=sys.stderr)
+          "yil-tamamla <yıl> [--saglayici otomatik|openai|gemini|claude|nvidia] [--model AD] [--sadece kayit|haber] "
+          "[--yayinla] [--bastan] [--en-cok N] [--aralik SN] | nvidia-modeller", file=sys.stderr)
     return 2
 
 

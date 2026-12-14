@@ -157,7 +157,7 @@ def test_hiz_siniri_beklenip_yeniden_denenir_tukenince_durur(session):
     a = SahteAnalizci(SaglayiciTukendi("anahtar geçersiz"))
     g.sayfalar[SABAH_URL + "-2"] = g.sayfalar[SABAH_URL]
     sayac, _ = _calistir(session, g, a, [ArsivOgesi("sabah", "u:2", SABAH_URL + "-2")], kayitlar=False)
-    assert any("NVIDIA kullanılamıyor" in m for m in sayac.mesajlar)
+    assert any("Yapay zekâ kullanılamıyor" in m for m in sayac.mesajlar)
     assert session.get(KaynakDurumu, "yil_tamamla_2026").son_durum == "hata"
 
 
@@ -235,15 +235,72 @@ def test_duzenlemede_inceleme_notu_kaldirilir(panel_client, csrf, session, sehit
 
 # --- komut satırı -----------------------------------------------------------------------------------
 
-def test_cli_nvidia_anahtari_yoksa_hata(monkeypatch, capsys):
-    from app import cli
+def _anahtarsiz(monkeypatch):
     from app.config import get_settings
 
-    monkeypatch.delenv("NVIDIA_API_KEY", raising=False)
-    monkeypatch.setattr(get_settings(), "nvidia_api_key", "")
+    for k in ("NVIDIA_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "ANTHROPIC_API_KEY",
+              "ANTHROPIC_AUTH_TOKEN"):
+        monkeypatch.delenv(k, raising=False)
+    for k in ("nvidia_api_key", "openai_api_key", "gemini_api_key", "anthropic_api_key"):
+        monkeypatch.setattr(get_settings(), k, "")
+    return get_settings()
+
+
+def test_cli_anahtar_yoksa_ve_gecersiz_secimde_hata(monkeypatch, capsys):
+    from app import cli
+
+    _anahtarsiz(monkeypatch)
     assert cli.main(["yil-tamamla", "2026"]) == 1
-    assert "NVIDIA_API_KEY" in capsys.readouterr().err
+    assert "en az birini" in capsys.readouterr().err
+    assert cli.main(["yil-tamamla", "2026", "--saglayici", "openai"]) == 1
+    assert "OPENAI_API_KEY" in capsys.readouterr().err
+    assert cli.main(["yil-tamamla", "2026", "--model", "x"]) == 2
     assert cli.main(["yil-tamamla", "1500"]) == 2
+
+
+def test_saglayici_secimi_ve_otomatik_sira(monkeypatch):
+    ayar = _anahtarsiz(monkeypatch)
+    monkeypatch.setattr(ayar, "openai_api_key", "sk-o")
+    monkeypatch.setattr(ayar, "nvidia_api_key", "nvapi-x")
+    monkeypatch.setattr(ayar, "analiz_sirasi", ["nvidia", "openai", "gemini", "claude"])
+    assert [a.ad for a in yt.saglayicilari_kur(ayar)] == ["nvidia", "openai"]
+    (o,) = yt.saglayicilari_kur(ayar, "openai", "gpt-5-mini")
+    assert o.model == "gpt-5-mini" and o.sema is yt.ArsivAnalizi and o.sistem_istemi == yt.ARSIV_ISTEMI
+    (n,) = yt.saglayicilari_kur(ayar, "nvidia", "z-ai/glm-5.3-flash")
+    assert n.modeller == ["z-ai/glm-5.3-flash"]
+    assert yt.saglayicilari_kur(ayar, "gemini") == []
+
+
+class _Saglayici:
+    def __init__(self, ad, *cevaplar):
+        self.ad, self.model, self.cevaplar, self.cagri = ad, "m", list(cevaplar), 0
+
+    def analiz_et(self, **_):
+        self.cagri += 1
+        c = self.cevaplar.pop(0)
+        if isinstance(c, Exception):
+            raise c
+        return c
+
+
+def test_sirali_analizci_kalici_hatada_siradakine_gecer_ve_birakir():
+    from app.analiz import SaglayiciHizSiniri
+
+    nvidia = _Saglayici("nvidia", SaglayiciTukendi("model yok"))
+    openai_ = _Saglayici("openai", _analiz(), SaglayiciGecici("503"), _analiz())
+    mesajlar = []
+    z = yt.SiraliAnalizci([nvidia, openai_], yaz=mesajlar.append)
+    kw = dict(baslik="b", govde="g", yayin=None)
+    assert z.analiz_et(**kw) == _analiz() and z.son_kullanilan == "openai"
+    assert [a.ad for a in z.etkin] == ["openai"] and "NVIDIA kullanılamıyor" in mesajlar[0]
+    with pytest.raises(SaglayiciGecici):
+        z.analiz_et(**kw)
+    assert z.analiz_et(**kw) == _analiz() and nvidia.cagri == 1  # bırakılan sağlayıcı bir daha denenmez
+    z = yt.SiraliAnalizci([_Saglayici("a", SaglayiciGecici("x")), _Saglayici("b", SaglayiciHizSiniri("429"))])
+    with pytest.raises(SaglayiciHizSiniri):  # hız sınırı varsa o yükseltilir (uzun bekleme)
+        z.analiz_et(**kw)
+    with pytest.raises(SaglayiciTukendi):
+        yt.SiraliAnalizci([_Saglayici("a", SaglayiciTukendi("x"))]).analiz_et(**kw)
 
 
 def test_hiz_sinirinda_uzun_beklenir_retry_after_uyulur_ve_cagrilar_aralikli(session):

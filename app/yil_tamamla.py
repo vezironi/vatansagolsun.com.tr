@@ -1,4 +1,5 @@
-"""`yil-tamamla <yıl>`: bir yılın kayıtlarını NVIDIA modelleriyle tamamlar. İki adım, bu sırayla:
+"""`yil-tamamla <yıl>`: bir yılın kayıtlarını yapay zekâyla tamamlar (OpenAI, Gemini, Claude ya da NVIDIA;
+`--saglayici` ile seçilir, varsayılan: anahtarı olanların hepsi sırayla). İki adım, bu sırayla:
 
 1. Kayıtlar: o yılın zorunlu alanı eksik kayıtları (rütbe/görev, kurum, şehadet yeri, olayı ya da yalnızca
    yılı bilinen tarih) tek tek internette aranır ("Ad Soyad" şehit; Bing Haberler). Soyadı geçen haberler
@@ -89,7 +90,7 @@ class ArsivKisi(BaseModel):
     ad: str
     soyad: str | None = None
     gorev: str | None = None  # rütbe + görev: "Piyade Uzman Çavuş", "Polis Memuru"
-    kategori: Literal["asker", "jandarma", "polis", "ogretmen", "diger"] = "diger"
+    kategori: Literal["asker", "jandarma", "polis", "ogretmen", "diger"] | None = None
     kurum: str | None = None
     memleket: str | None = None
     baba_adi: str | None = None
@@ -165,6 +166,83 @@ def durum_kodu(yil: int) -> str:
     return f"yil_tamamla_{yil}"
 
 
+# --- sağlayıcı seçimi --------------------------------------------------------------------------------
+
+SAGLAYICILAR = ("openai", "gemini", "claude", "nvidia")
+SAGLAYICI_ADLARI = {"openai": "ChatGPT (OpenAI)", "gemini": "Gemini", "claude": "Claude", "nvidia": "NVIDIA"}
+
+
+def saglayici_kur(ad: str, ayarlar, model: str | None = None):
+    """Seçilen sağlayıcının analizcisi (bu komutun şeması ve istemiyle); anahtarı yoksa None."""
+    from app.analiz import NVIDIA_MODELLERI, _anahtarlar
+    from app.analiz_saglayicilari import ClaudeAnalizci, GeminiAnalizci, NvidiaAnalizci, OpenAIAnalizci
+
+    anahtar = _anahtarlar(ayarlar).get(ad)
+    if not anahtar:
+        return None
+    ortak = {"sema": ArsivAnalizi, "sistem_istemi": ARSIV_ISTEMI}
+    if ad == "openai":
+        return OpenAIAnalizci(model or ayarlar.openai_modeli, api_anahtari=anahtar, **ortak)
+    if ad == "gemini":
+        return GeminiAnalizci(model or ayarlar.gemini_modeli, api_anahtari=anahtar, **ortak)
+    if ad == "claude":
+        return ClaudeAnalizci(model=model or ayarlar.analiz_modeli,
+                              api_anahtari=getattr(ayarlar, "anthropic_api_key", ""), **ortak)
+    if ad == "nvidia":
+        modeller = [model] if model else list(getattr(ayarlar, "nvidia_modelleri", None) or NVIDIA_MODELLERI)
+        return NvidiaAnalizci(modeller, api_anahtari=anahtar, **ortak)
+    raise ValueError(f"bilinmeyen sağlayıcı: {ad}")
+
+
+def saglayicilari_kur(ayarlar, secim: str = "otomatik", model: str | None = None) -> list:
+    """"otomatik": `ANALIZ_SIRASI` sırasıyla anahtarı olan bütün sağlayıcılar; değilse yalnızca seçilen."""
+    if secim != "otomatik":
+        kurulan = saglayici_kur(secim, ayarlar, model)
+        return [kurulan] if kurulan is not None else []
+    sira = [a for a in (getattr(ayarlar, "analiz_sirasi", None) or []) if a in SAGLAYICILAR]
+    sira += [a for a in SAGLAYICILAR if a not in sira]
+    return [k for k in (saglayici_kur(a, ayarlar) for a in sira) if k is not None]
+
+
+class SiraliAnalizci:
+    """Sağlayıcıları sırayla dener: kalıcı hata (anahtar/kredi/model) veren sağlayıcı bu çalışmada bir daha
+    denenmez; geçici hatada sıradakine geçilir. Hepsi geçici hata verirse en anlamlı hata yükseltilir."""
+
+    def __init__(self, analizciler: list, yaz: Callable[[str], None] = print):
+        self.etkin = list(analizciler)
+        self.yaz = yaz
+        self.son_kullanilan: str | None = None
+
+    @property
+    def ad(self) -> str:
+        return " → ".join(a.ad for a in self.etkin) or "-"
+
+    def analiz_et(self, *, baslik: str, govde: str, yayin: datetime) -> ArsivAnalizi:
+        hiz: SaglayiciHizSiniri | None = None
+        gecici: SaglayiciGecici | None = None
+        for a in list(self.etkin):
+            try:
+                sonuc = a.analiz_et(baslik=baslik, govde=govde, yayin=yayin)
+            except SaglayiciTukendi as e:
+                self.etkin.remove(a)
+                kalan = f"; {self.ad} ile devam ediliyor" if self.etkin else ""
+                self.yaz(f"  {SAGLAYICI_ADLARI.get(a.ad, a.ad)} kullanılamıyor ({e}){kalan}")
+                continue
+            except SaglayiciHizSiniri as e:
+                hiz = e
+                continue
+            except SaglayiciGecici as e:
+                gecici = e
+                continue
+            self.son_kullanilan = a.ad
+            return sonuc
+        if hiz is not None:
+            raise hiz
+        if gecici is not None:
+            raise gecici
+        raise SaglayiciTukendi("hiçbir yapay zekâ sağlayıcısı kullanılamıyor (anahtar, kredi ya da model sorunu)")
+
+
 # --- model çağrısı ----------------------------------------------------------------------------------
 
 class Cagirici:
@@ -194,7 +272,7 @@ class Cagirici:
                     raise
                 bekle = max(HIZ_SINIRI_BEKLEMELERI[hiz_denemesi], e.bekle or 0)
                 hiz_denemesi += 1
-                self.yaz(f"  NVIDIA istek sınırı doldu; {int(bekle)} sn bekleniyor "
+                self.yaz(f"  Yapay zekâ istek sınırı doldu; {int(bekle)} sn bekleniyor "
                          f"({hiz_denemesi}/{len(HIZ_SINIRI_BEKLEMELERI)})...")
                 self.uyku(bekle)
             except SaglayiciGecici as e:
@@ -202,7 +280,7 @@ class Cagirici:
                     raise
                 bekle = YENIDEN_DENEME_BEKLEMELERI[gecici_denemesi]
                 gecici_denemesi += 1
-                self.yaz(f"  NVIDIA geçici hata ({e}); {bekle} sn sonra yeniden denenecek...")
+                self.yaz(f"  Yapay zekâ geçici hata verdi ({e}); {bekle} sn sonra yeniden denenecek...")
                 self.uyku(bekle)
 
 
@@ -239,7 +317,7 @@ def doldur(sehit: Sehit, kisi: ArsivKisi, *, kaynak: str) -> tuple[bool, bool]:
     if kisi.dogum_yili and sehit.dogum_yili is None and 1900 < kisi.dogum_yili <= (sehit.yil or 9999):
         sehit.dogum_yili = kisi.dogum_yili
         degisti = True
-    if Kategori(sehit.kategori) == Kategori.diger and kisi.kategori != "diger" and not sehit.elle_duzenlendi:
+    if Kategori(sehit.kategori) == Kategori.diger and kisi.kategori not in (None, "diger") and not sehit.elle_duzenlendi:
         sehit.kategori = Kategori(kisi.kategori)
         degisti = True
     tarih, hassasiyet, _ = ayristir.tarih_coz(kisi.sehadet_tarihi)
@@ -280,7 +358,7 @@ def kisi_uygula(s: Session, kisi: ArsivKisi, *, yil: int, oge: ArsivOgesi, kayna
         return
     ham = HamKayit(
         kaynak_kodu=KAYNAK_KODU, dis_kimlik=f"{oge.kaynak_kodu}:{oge.kimlik}#{slug(f'{ad} {soyad or ''}')}",
-        ad=ad, soyad=soyad, gorev=kisi.gorev, kategori=Kategori(kisi.kategori), kurum=kisi.kurum,
+        ad=ad, soyad=soyad, gorev=kisi.gorev, kategori=Kategori(kisi.kategori or "diger"), kurum=kisi.kurum,
         memleket=kisi.memleket, tarih=tarih, hassasiyet=hassasiyet, yil=kisi_yili,
         sehadet_yeri=kisi.sehadet_yeri, sehadet_olayi=kisi.sehadet_olayi, kaynak_adi=kaynak_adi,
         kaynak_url=oge.url, metin=metin, resmi_teyit=False,
@@ -544,10 +622,11 @@ def calistir(s: Session, *, yil: int, g, analizci, ogeler: Callable[[], Iterable
             sayac.mesajlar.append(f"çağrı sınırına ({en_cok}) ulaşıldı; kalanı için komutu tekrar çalıştırın")
     except SaglayiciTukendi as hata:
         s.rollback()
-        sayac.mesajlar.append(f"NVIDIA kullanılamıyor: {hata}")
+        sayac.mesajlar.append(f"Yapay zekâ kullanılamıyor: {hata}")
     except SaglayiciGecici as hata:
         s.rollback()
-        sayac.mesajlar.append(f"NVIDIA art arda hata verdi ({hata}); komutu daha sonra tekrar çalıştırın")
+        sayac.mesajlar.append(f"Yapay zekâ art arda hata verdi ({hata}); komutu daha sonra tekrar çalıştırın "
+                              "ya da --saglayici ile başka bir sağlayıcı seçin")
     except KaynakHatasi as hata:
         s.rollback()
         sayac.mesajlar.append(f"haber arşivi okunamadı: {temizle(str(hata))}")

@@ -60,20 +60,21 @@ def _model_hatasi_mi(durum: int | None, iletisi: str, anahtarlar: tuple[str, ...
 class OpenAIAnalizci:
     ad = "openai"
 
-    def __init__(self, model: str, istemci=None, api_anahtari: str = ""):
-        self.model = model
+    def __init__(self, model: str, istemci=None, api_anahtari: str = "", *,
+                 sema: type[BaseModel] = HaberAnalizi, sistem_istemi: str = SISTEM_ISTEMI):
+        self.model, self.sema, self.sistem_istemi = model, sema, sistem_istemi
         if istemci is None:
             kimlik = {"api_key": api_anahtari} if api_anahtari else {}
             istemci = openai.OpenAI(**kimlik, timeout=ISTEK_ZAMAN_ASIMI, max_retries=SDK_YENIDEN_DENEME)
         self.istemci = istemci
 
-    def analiz_et(self, *, baslik: str, govde: str, yayin: datetime) -> HaberAnalizi:
+    def analiz_et(self, *, baslik: str, govde: str, yayin: datetime) -> BaseModel:
         try:
             yanit = self.istemci.responses.parse(
                 model=self.model,
-                instructions=SISTEM_ISTEMI,
+                instructions=self.sistem_istemi,
                 input=kullanici_icerigi(baslik, govde, yayin),
-                text_format=HaberAnalizi,
+                text_format=self.sema,
             )
         except (openai.AuthenticationError, openai.PermissionDeniedError) as e:
             raise SaglayiciTukendi("OpenAI kimlik doğrulaması/yetkisi başarısız") from e
@@ -83,6 +84,8 @@ class OpenAIAnalizci:
                 raise SaglayiciTukendi("OpenAI kredisi/kotası bitti") from e
             if _model_hatasi_mi(e.status_code, str(e), ("model", "json_schema", "structured output")):
                 raise _model_yok(self.model) from e
+            if e.status_code == 429:
+                raise SaglayiciHizSiniri("OpenAI istek sınırı doldu (429)", bekle=_retry_after(e)) from e
             raise SaglayiciGecici(f"OpenAI isteği başarısız: {type(e).__name__} {e.status_code}") from e
         except openai.APIError as e:  # bağlantı ve zaman aşımı dahil
             raise SaglayiciGecici(f"OpenAI isteği başarısız: {type(e).__name__}") from e
@@ -116,8 +119,9 @@ def _gemini_kota_bitti(e: gerrors.APIError) -> bool:
 class GeminiAnalizci:
     ad = "gemini"
 
-    def __init__(self, model: str, istemci=None, api_anahtari: str = ""):
-        self.model = model
+    def __init__(self, model: str, istemci=None, api_anahtari: str = "", *,
+                 sema: type[BaseModel] = HaberAnalizi, sistem_istemi: str = SISTEM_ISTEMI):
+        self.model, self.sema, self.sistem_istemi = model, sema, sistem_istemi
         if istemci is None:
             istemci = genai.Client(
                 api_key=gemini_anahtari(api_anahtari) or None,
@@ -128,15 +132,15 @@ class GeminiAnalizci:
             )
         self.istemci = istemci
 
-    def analiz_et(self, *, baslik: str, govde: str, yayin: datetime) -> HaberAnalizi:
+    def analiz_et(self, *, baslik: str, govde: str, yayin: datetime) -> BaseModel:
         try:
             yanit = self.istemci.models.generate_content(
                 model=self.model,
                 contents=kullanici_icerigi(baslik, govde, yayin),
                 config=gtypes.GenerateContentConfig(
-                    system_instruction=SISTEM_ISTEMI,
+                    system_instruction=self.sistem_istemi,
                     response_mime_type="application/json",
-                    response_schema=HaberAnalizi,
+                    response_schema=self.sema,
                 ),
             )
         except gerrors.ClientError as e:
@@ -147,6 +151,8 @@ class GeminiAnalizci:
                 raise SaglayiciTukendi("Gemini kotası bitti", bitis=gemini_gunluk_bitis) from e
             if _model_hatasi_mi(e.code, mesaj, ("model", "response_schema")):
                 raise _model_yok(self.model) from e
+            if e.code == 429:
+                raise SaglayiciHizSiniri("Gemini istek sınırı doldu (429)") from e
             raise SaglayiciGecici(f"Gemini isteği başarısız: {type(e).__name__} {e.code}") from e
         except gerrors.APIError as e:  # ServerError dahil
             raise SaglayiciGecici(f"Gemini isteği başarısız: {type(e).__name__} {e.code}") from e
@@ -157,10 +163,10 @@ class GeminiAnalizci:
         parsed = getattr(yanit, "parsed", None)
         if parsed is None:
             raise SaglayiciGecici("Gemini geçerli bir çıktı üretmedi")
-        if isinstance(parsed, HaberAnalizi):
+        if isinstance(parsed, self.sema):
             return parsed
         try:
-            return HaberAnalizi.model_validate(parsed)
+            return self.sema.model_validate(parsed)
         except ValidationError as e:
             raise SaglayiciGecici("Gemini çıktısı şemaya uymuyor") from e
 
@@ -168,21 +174,22 @@ class GeminiAnalizci:
 class ClaudeAnalizci:
     ad = "claude"
 
-    def __init__(self, *, model: str, istemci: anthropic.Anthropic | None = None, api_anahtari: str = ""):
-        self.model = model
+    def __init__(self, *, model: str, istemci: anthropic.Anthropic | None = None, api_anahtari: str = "",
+                 sema: type[BaseModel] = HaberAnalizi, sistem_istemi: str = SISTEM_ISTEMI):
+        self.model, self.sema, self.sistem_istemi = model, sema, sistem_istemi
         if istemci is None:
             kimlik = {"api_key": api_anahtari} if api_anahtari else {}
             istemci = anthropic.Anthropic(**kimlik, timeout=ISTEK_ZAMAN_ASIMI, max_retries=SDK_YENIDEN_DENEME)
         self.istemci = istemci
 
-    def analiz_et(self, *, baslik: str, govde: str, yayin: datetime) -> HaberAnalizi:
+    def analiz_et(self, *, baslik: str, govde: str, yayin: datetime) -> BaseModel:
         try:
             yanit = self.istemci.messages.parse(
                 model=self.model,
                 max_tokens=4096,
-                system=SISTEM_ISTEMI,
+                system=self.sistem_istemi,
                 messages=[{"role": "user", "content": kullanici_icerigi(baslik, govde, yayin)}],
-                output_format=HaberAnalizi,
+                output_format=self.sema,
             )
         except (anthropic.AuthenticationError, anthropic.PermissionDeniedError) as e:
             raise SaglayiciTukendi("Claude kimlik doğrulaması/yetkisi başarısız") from e
@@ -191,6 +198,8 @@ class ClaudeAnalizci:
                 raise SaglayiciTukendi("Claude kredi bakiyesi yetersiz") from e
             if _model_hatasi_mi(e.status_code, str(e), ("model",)):
                 raise _model_yok(self.model) from e
+            if e.status_code == 429:
+                raise SaglayiciHizSiniri("Claude istek sınırı doldu (429)") from e
             raise SaglayiciGecici(f"Claude isteği başarısız: {type(e).__name__} {e.status_code}") from e
         except anthropic.APIError as e:
             raise SaglayiciGecici(f"Claude isteği başarısız: {type(e).__name__}") from e
