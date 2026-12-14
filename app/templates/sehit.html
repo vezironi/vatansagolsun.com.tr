@@ -1,6 +1,25 @@
 {% extends "base.html" %}
-{% block baslik %}{{ sehit.gorunen_ad }} — vatansagolsun{% endblock %}
-{% block meta %}<meta name="description" content="{{ sehit.gorunen_ad }}{% if sehit.gorev %}, {{ sehit.gorev }}{% endif %}{% if tarih %} — {{ tarih }}{% endif %}{% if sehit.memleket %} — {{ sehit.memleket }}{% endif %}. Mekânı cennet olsun.">{% endblock %}
+{% block baslik %}{{ sehit.gorunen_ad }}{% if sehit.gorev %}, {{ sehit.gorev }}{% endif %} — Vatan Sağ Olsun{% endblock %}
+{% block og_baslik %}Şehidimiz {{ sehit.gorunen_ad }}{% endblock %}
+{% block aciklama %}{{ sehit.gorunen_ad }}{% if sehit.gorev %}, {{ sehit.gorev }}{% endif %}{% if sehit.kurum %} ({{ sehit.kurum }}){% endif %}.{% if uzun_tarih %} Şehadet tarihi: {{ uzun_tarih }}.{% endif %}{% if sehit.sehadet_yeri %} Şehadet yeri: {{ sehit.sehadet_yeri }}.{% endif %}{% if sehit.memleket %} Memleketi: {{ sehit.memleket }}.{% endif %} Mekânı cennet olsun.{% endblock %}
+{% block kanonik %}{{ seo_kok }}{{ sehit.url }}{% endblock %}
+{% block og_tur %}profile{% endblock %}
+{% block og_resim %}/og/sehit/{{ sehit.id }}.jpg{% if sehit.guncelleme %}?v={{ sehit.guncelleme.strftime("%Y%m%d%H%M%S") }}{% endif %}{% endblock %}
+{% block meta %}
+{% set kisi = {"@type": "Person", "@id": seo_kok ~ sehit.url ~ "#kisi", "name": sehit.gorunen_ad, "url": seo_kok ~ sehit.url,
+               "description": self.aciklama() | trim, "image": seo_kok ~ (self.og_resim() | trim)} %}
+{% if sehit.soyad %}{% set _ = kisi.update({"givenName": sehit.ad, "familyName": sehit.soyad}) %}{% endif %}
+{% if sehit.gorev %}{% set _ = kisi.update({"jobTitle": sehit.gorev}) %}{% endif %}
+{% if sehit.kurum %}{% set _ = kisi.update({"memberOf": {"@type": "Organization", "name": sehit.kurum}}) %}{% endif %}
+{% if sehit.tarih_hassasiyeti == "tam" and sehit.sehadet_tarihi %}{% set _ = kisi.update({"deathDate": sehit.sehadet_tarihi.isoformat()}) %}
+{% elif sehit.yil %}{% set _ = kisi.update({"deathDate": sehit.yil | string}) %}{% endif %}
+{% if sehit.sehadet_yeri %}{% set _ = kisi.update({"deathPlace": {"@type": "Place", "name": sehit.sehadet_yeri}}) %}{% endif %}
+{% if sehit.memleket %}{% set _ = kisi.update({"homeLocation": {"@type": "Place", "name": sehit.memleket}}) %}{% endif %}
+{% set kirinti = [{"@type": "ListItem", "position": 1, "name": "Ana Sayfa", "item": seo_kok ~ "/"}] %}
+{% if sehit.yil %}{% set _ = kirinti.append({"@type": "ListItem", "position": 2, "name": sehit.yil | string, "item": seo_kok ~ "/?yil=" ~ sehit.yil}) %}{% endif %}
+{% set _ = kirinti.append({"@type": "ListItem", "position": kirinti | length + 1, "name": sehit.gorunen_ad, "item": seo_kok ~ sehit.url}) %}
+<script type="application/ld+json">{{ {"@context": "https://schema.org", "@graph": [kisi, {"@type": "BreadcrumbList", "itemListElement": kirinti}]} | tojson }}</script>
+{% endblock %}
 {% block icerik %}
 {% set foto_var = sehit.fotograf_url and sehit.fotograf_url.startswith(("http://", "https://")) %}
 <div class="wrap sh">

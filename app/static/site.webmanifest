@@ -1,0 +1,14 @@
+{
+  "name": "Vatan Sağ Olsun",
+  "short_name": "Vatan Sağ Olsun",
+  "description": "Şehitlerimiz için dijital bir anıt.",
+  "lang": "tr",
+  "start_url": "/",
+  "display": "browser",
+  "background_color": "#0c0c0c",
+  "theme_color": "#0c0c0c",
+  "icons": [
+    {"src": "/static/ikon/apple-touch-icon.png", "sizes": "180x180", "type": "image/png"},
+    {"src": "/static/ikon/ikon-512.png", "sizes": "512x512", "type": "image/png"}
+  ]
+}

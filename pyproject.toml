@@ -22,6 +22,7 @@ dependencies = [
     "openai>=3,<4",
     "google-genai>=2,<3",
     "openpyxl>=3.1,<4",
+    "pillow>=11,<13",  # paylaşım (Open Graph) görselleri
 ]
 
 [project.optional-dependencies]

@@ -4,11 +4,12 @@ Bütün mutlak adresler `SITE_URL` ayarından kurulur. Site haritasında yalnız
 arama motorlarının bir dosyadaki 50.000 adres sınırını aşmamak için şehitler parçalara bölünür.
 """
 from datetime import datetime
+from pathlib import Path
 from typing import Annotated
 from xml.sax.saxutils import escape
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import PlainTextResponse, Response
+from fastapi.responses import FileResponse, PlainTextResponse, Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -31,6 +32,13 @@ SABIT_SAYFALAR = [
 ]
 
 router = APIRouter()
+FAVICON = Path(__file__).resolve().parent / "static" / "favicon.ico"
+
+
+@router.get("/favicon.ico", include_in_schema=False)
+def favicon():
+    # tarayıcılar sayfada belirtilmese de kökteki /favicon.ico adresini ister
+    return FileResponse(FAVICON, media_type="image/x-icon", headers={"Cache-Control": "public, max-age=604800"})
 
 
 def _kok(request: Request) -> str:

@@ -1,5 +1,7 @@
 {% extends "base.html" %}
-{% block baslik %}Yıl Dönümleri — vatansagolsun{% endblock %}
+{% block baslik %}{% if bugun_mu %}Yıl Dönümleri{% else %}{{ gun }} {{ ay_adi }} Yıl Dönümleri{% endif %} — Vatan Sağ Olsun{% endblock %}
+{% block aciklama %}{{ gun }} {{ ay_adi }} tarihinde şehit düşen kahramanlarımız. 2000 yılından bu yana her gün, o tarihte şehadete eren şehitlerimizi isim isim anıyoruz.{% endblock %}
+{% block og_resim %}/og/sayfa/yil-donumleri.jpg{% endblock %}
 {% block icerik %}
 <div class="wrap yd-ust">
   <div class="yd-baslik">

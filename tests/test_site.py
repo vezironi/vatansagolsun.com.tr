@@ -106,7 +106,7 @@ def test_asiri_buyuk_sayfa_ve_ascii_disi_rakam_500_vermez(client, monkeypatch):
 def test_sehit_sayfasi_ve_yonlendirme(client, sehit_ekle):
     s = sehit_ekle(ad="Hasan", soyad="Tekin")
     r = client.get(s.url)
-    assert r.status_code == 200 and "<title>Hasan TEKİN — vatansagolsun</title>" in r.text
+    assert r.status_code == 200 and "<title>Hasan TEKİN — Vatan Sağ Olsun</title>" in r.text
     r = client.get(f"/sehit/yanlis-{s.id}", follow_redirects=False)
     assert r.status_code == 301 and r.headers["location"] == s.url
 

@@ -16,6 +16,7 @@ from app.api import api_router_olustur
 from app.config import Settings, get_settings
 from app.db import motor_olustur
 from app.zamanlayici import zamanlayici_kur
+from app.og import router as og_router
 from app.seo import router as seo_router
 from app.site import bildir_router_olustur, router as site_router, webhook_router_olustur
 
@@ -80,6 +81,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(panel_router_olustur(app.state.limiter))
     app.include_router(bildir_router_olustur(app.state.limiter))
     app.include_router(webhook_router_olustur(app.state.limiter))
+    app.include_router(og_router)
     app.include_router(seo_router)
     app.include_router(site_router)
     return app

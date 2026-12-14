@@ -1,4 +1,23 @@
 {% extends "base.html" %}
+{% block kanonik %}{{ seo_kok }}/{% endblock %}
+{% block meta %}
+<script type="application/ld+json">{{ {
+  "@context": "https://schema.org",
+  "@graph": [
+    {"@type": "WebSite", "@id": seo_kok ~ "/#site", "url": seo_kok ~ "/", "name": "Vatan Sağ Olsun",
+     "alternateName": "vatansagolsun", "inLanguage": "tr-TR",
+     "description": "Türk askerleri, polisleri, jandarmaları, korucuları, öğretmenleri ve görev başında hayatını kaybeden tüm şehitlerimiz için dijital bir anıt.",
+     "publisher": {"@id": seo_kok ~ "/#kurum"},
+     "potentialAction": {"@type": "SearchAction",
+       "target": {"@type": "EntryPoint", "urlTemplate": seo_kok ~ "/?yil=tumu&q={search_term_string}"},
+       "query-input": "required name=search_term_string"}},
+    {"@type": "Organization", "@id": seo_kok ~ "/#kurum", "name": "Vatan Sağ Olsun", "url": seo_kok ~ "/",
+     "logo": seo_kok ~ "/static/ikon/ikon-512.png",
+     "sameAs": [ayarlar().github_url, ayarlar().x_url, ayarlar().instagram_url, ayarlar().youtube_url,
+                ayarlar().linkedin_url] | select | list}
+  ]
+} | tojson }}</script>
+{% endblock %}
 {% block icerik %}
 {% include "_kapak.html" %}
 {% include "_bugun.html" %}
