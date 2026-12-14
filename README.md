@@ -330,6 +330,34 @@ docker compose exec app python -m app.cli sehitlerimiz-kontrol
 
 > Uygulama Docker'da **tek** süreç olarak çalışır. `uvicorn`'a `--workers` ekleyip birden fazla süreç çalıştırırsanız her süreç kendi zamanlayıcısını başlatır ve kontrol birden fazla kez yapılır.
 
+### Bir yılı yapay zekâyla tamamlama (`yil-tamamla`)
+
+Bir yılın kayıtlarındaki eksik bilgileri doldurmak ve haberlerde geçip veritabanında olmayan şehitleri bulmak için:
+
+```bash
+docker compose exec app python -m app.cli yil-tamamla 2026
+```
+
+Komut NVIDIA'nın ücretsiz modellerini kullanır; `.env` dosyasında `NVIDIA_API_KEY` tanımlı olmalıdır (bkz. "Yapay zekâ analizi"). İki adımda çalışır:
+
+1. **Haber arşivi:** Sabah'ın aylık site haritası arşivinden ve TRT Haber'in "şehit" etiketi sayfalarından o yılın şehitlik haberleri okunur. Haberdeki kişi veritabanında varsa yalnızca **boş** alanları doldurulur; dolu bir alan asla değiştirilmez. Kişi yoksa yeni kayıt açılır ve **onay bekler** (doğrudan yayına almak için `--yayinla`). Tarihi başka bir yıla ait olan (anma haberindeki eski şehit gibi) ya da soyadı belli olmayan kişi yeni kayıt olarak eklenmez.
+2. **Eksik kayıtlar:** zorunlu alanı hâlâ boş olan kayıtların kendi kaynak metinleri modele verilir, bulunan bilgiler boş alanlara yazılır.
+
+Zorunlu alanlar: ad soyad, şehadet tarihi (gün/ay/yıl), rütbe/görev, kurum, şehadet yeri ve şehadet olayı. Haberdeki şehadet tarihi kayıttakiyle çelişirse kayıt değiştirilmez, kayda bir **inceleme notu** yazılır.
+
+Panelde **Eksik / Hatalı** sekmesi seçtiğiniz yılın eksik alanlı ve inceleme notlu kayıtlarını listeler. Her kaydı düzenleyebilir, notunu kaldırabilir ya da kalıcı olarak silebilirsiniz.
+
+Seçenekler:
+
+```bash
+... yil-tamamla 2026 --sadece haber   # yalnızca haber arşivini tara
+... yil-tamamla 2026 --sadece kayit   # yalnızca var olan kayıtları tamamla
+... yil-tamamla 2026 --en-cok 50      # en fazla 50 model çağrısı yap
+... yil-tamamla 2026 --bastan         # işlenenleri unutup baştan başla
+```
+
+Komut kesilirse (Ctrl+C ya da hata) aynı komutu tekrar çalıştırın; işlenen haber ve kayıtları atlayıp kaldığı yerden sürer. NVIDIA'nın ücretsiz katmanında dakikalık istek sınırı vardır; komut sınıra takılınca bekleyip yeniden dener, yine de bir yılın taranması uzun sürebilir (yüzlerce haber). Arka planda çalıştırmak için `docker compose exec -d app ...` kullanabilirsiniz. Hürriyet ve AA'nın geçmiş haber listeleri betikle yüklendiği için bu komutta taranmaz.
+
 ### Excel ile toplu ekleme
 
 Elinizde bir isim listesi varsa (ör. bir haber sitesinin derlediği liste) yönetici panelinde **Toplu ekle** sekmesini kullanın:
@@ -358,15 +386,15 @@ Elinizde bir isim listesi varsa (ör. bir haber sitesinin derlediği liste) yön
 Site **30 dakikada bir** (sunucu açıldıktan 2 dakika sonra ilk tur) yeni şehit haberlerini kendisi arar. Bunun için `.env` içinde `ZAMANLAYICI_AKTIF=true` olmalıdır (`docker-compose.yml` bunu zaten açar). Her tur şunlara bakar:
 
 - **Resmî sayfalar:** Emniyet (`egm`) ve Sahil Güvenlik (`sg`) sitelerinin en yeni kayıtları.
-- **Haber siteleri:** **Hürriyet**, **Sabah**, **Anadolu Ajansı** (`aa`) ve **TRT Haber** (`trt`). Bu sitelerin haber akışında şehitlikle ilgili haberler yapay zekâyla (OpenAI, Gemini veya Claude) okunur; haberde geçen şehitlerin adı, görevi ve şehadet tarihi çıkarılır. Her haber yalnızca bir kez okunur.
+- **Haber siteleri:** **Hürriyet**, **Sabah**, **Anadolu Ajansı** (`aa`) ve **TRT Haber** (`trt`). Bu sitelerin haber akışında şehitlikle ilgili haberler yapay zekâyla (OpenAI, Gemini, Claude veya NVIDIA) okunur; haberde geçen şehitlerin adı, görevi ve şehadet tarihi çıkarılır. Her haber yalnızca bir kez okunur.
 
 > **Önceden kurulmuş bir sunucuda** `.env` dosyanızda `KAYNAK_IZINLERI` satırı varsa AA ve TRT kendiliğinden açılmaz: satırın sonuna `"aa","trt"` ekleyin (yukarıdaki bölüm 9'daki örnek gibi) ve `docker compose up -d` çalıştırın. Satır hiç yoksa bir şey yapmanız gerekmez.
 
 **Toplayıcı hiçbir kaydı kendi başına yayına almaz.** Bulduğu her yeni kayıt panelde **onay bekleyenler** arasına düşer; siz bakıp onaylayınca yayınlanır.
 
-### Yapay zekâ analizi (OpenAI, Gemini, Claude)
+### Yapay zekâ analizi (OpenAI, Gemini, Claude, NVIDIA)
 
-Haberleri okumak için en az bir yapay zekâ anahtarı gerekir. Üç sağlayıcı desteklenir ve **sırayla** denenir: önce **OpenAI**, o kullanılamazsa **Gemini**, o da olmazsa **Claude**. Hepsini girmeniz gerekmez; anahtarını girdiğiniz sağlayıcılar kullanılır, anahtarı olmayanlar atlanır. Hiç anahtar yoksa haber analizi yapılmaz, yalnızca resmî sayfalar taranır. Bu durumda panelde "API anahtarı yok" ve "Toplayıcıda hata var" uyarıları görünür; bu beklenen bir durumdur ve anahtar ekleyince kaybolur.
+Haberleri okumak için en az bir yapay zekâ anahtarı gerekir. Dört sağlayıcı desteklenir ve **sırayla** denenir: önce **OpenAI**, o kullanılamazsa **Gemini**, sonra **Claude**, en son da ücretsiz **NVIDIA** modelleri. Hepsini girmeniz gerekmez; anahtarını girdiğiniz sağlayıcılar kullanılır, anahtarı olmayanlar atlanır. Hiç anahtar yoksa haber analizi yapılmaz, yalnızca resmî sayfalar taranır. Bu durumda panelde "API anahtarı yok" ve "Toplayıcıda hata var" uyarıları görünür; bu beklenen bir durumdur ve anahtar ekleyince kaybolur.
 
 **1. OpenAI (ücretli, kullandıkça kredi düşer)**
 
@@ -389,9 +417,17 @@ Dikkat: ChatGPT uygulamasındaki abonelik ya da bakiye API'de **geçmez**. API i
 2. **API Keys** bölümünden yeni bir anahtar oluşturup kopyalayın (yalnızca bir kez gösterilir).
 3. `.env` dosyasına yapıştırın: `ANTHROPIC_API_KEY=sk-ant-...`
 
+**4. NVIDIA (ücretsiz modeller)**
+
+1. https://build.nvidia.com adresinde hesap açın.
+2. https://build.nvidia.com/settings/api-keys sayfasından bir anahtar oluşturun (`nvapi-` ile başlar).
+3. `.env` dosyasına yapıştırın: `NVIDIA_API_KEY=nvapi-...`
+
+NVIDIA'nın ücretsiz uç noktaları OpenAI uyumludur (`https://integrate.api.nvidia.com/v1`). Hangi modelin ücretsiz açık olduğu hesaba göre değişebildiği için `NVIDIA_MODELLERI` listesindeki modeller sırayla denenir; hesabınızda açık olmayan model ("not found") atlanır. Varsayılan liste: `["deepseek-ai/deepseek-v3.1","meta/llama-3.3-70b-instruct","openai/gpt-oss-120b"]`. Başka bir ücretsiz modeli build.nvidia.com/models sayfasındaki **Free Endpoint** etiketinden bulup listeye ekleyebilirsiniz. Ücretsiz katmanda dakikalık istek sınırı vardır; sınıra takılınca o tur sıradaki model/sağlayıcı denenir.
+
 Anahtarları ekledikten sonra `docker compose up -d` ile yeniden başlatın. `GOOGLE_API_KEY` ve `ANTHROPIC_AUTH_TOKEN` ayar dosyasından değil, gerçek ortam değişkenlerinden okunur (Docker, `.env` içeriğini kapsayıcıya aktarır). Anahtarları kimseyle paylaşmayın; panelde de gösterilmezler, yalnızca "var" ya da "yok" yazar.
 
-**Sırayı değiştirmek:** `.env` dosyasındaki `ANALIZ_SIRASI` satırını düzenleyin; örneğin Claude'u öne almak için `ANALIZ_SIRASI=["claude","openai","gemini"]`. Her sağlayıcının modeli `OPENAI_MODELI`, `GEMINI_MODELI` ve `ANALIZ_MODELI` (Claude) ayarlarıyla değiştirilebilir. Varsayılanlar ucuz modellerdir; değiştirmeniz gerekmez.
+**Sırayı değiştirmek:** `.env` dosyasındaki `ANALIZ_SIRASI` satırını düzenleyin; örneğin Claude'u öne almak için `ANALIZ_SIRASI=["claude","openai","gemini","nvidia"]`; yalnızca ücretsizleri kullanmak için `ANALIZ_SIRASI=["nvidia","gemini"]`. Her sağlayıcının modeli `OPENAI_MODELI`, `GEMINI_MODELI`, `ANALIZ_MODELI` (Claude) ve `NVIDIA_MODELLERI` ayarlarıyla değiştirilebilir. Varsayılanlar ucuz modellerdir; değiştirmeniz gerekmez.
 
 **Otomatik geçiş nasıl çalışır?** Bir haber için sağlayıcılar sırayla denenir.
 

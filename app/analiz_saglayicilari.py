@@ -1,4 +1,4 @@
-"""Analiz sağlayıcıları (OpenAI, Gemini, Claude) ve SDK hatalarının ortak sınıflandırması.
+"""Analiz sağlayıcıları (OpenAI, Gemini, Claude, NVIDIA) ve SDK hatalarının ortak sınıflandırması.
 
 Her sağlayıcı aynı SISTEM_ISTEMI ve kullanıcı içeriğiyle çalışır, çıktıyı HaberAnalizi'ye doğrular ve
 SDK hatalarını ikiye ayırır:
@@ -6,7 +6,9 @@ SDK hatalarını ikiye ayırır:
 - SaglayiciGecici: geçici (ağ, zaman aşımı, hız sınırı, 5xx, ret, bozuk çıktı).
 Hata iletileri yalnızca sınıf adı/sabit metin taşır; API anahtarı hiçbir yerde yazılmaz.
 """
+import json
 import os
+import re
 from datetime import datetime
 
 import anthropic
@@ -14,7 +16,7 @@ import openai
 from google import genai
 from google.genai import errors as gerrors
 from google.genai import types as gtypes
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from app.analiz import (
     HaberAnalizi,
@@ -27,13 +29,18 @@ from app.analiz import (
     kullanici_icerigi,
 )
 
-__all__ = ["ClaudeAnalizci", "GeminiAnalizci", "OpenAIAnalizci", "SaglayiciGecici", "SaglayiciTukendi",
-           "gemini_anahtari"]
+__all__ = ["ClaudeAnalizci", "GeminiAnalizci", "NvidiaAnalizci", "OpenAIAnalizci", "SaglayiciGecici",
+           "SaglayiciTukendi", "gemini_anahtari", "nvidia_anahtari"]
 
 
 def gemini_anahtari(ayar_anahtari: str = "") -> str:
     """Ayar, sonra GEMINI_API_KEY, sonra GOOGLE_API_KEY."""
     return ayar_anahtari or os.environ.get("GEMINI_API_KEY", "") or os.environ.get("GOOGLE_API_KEY", "")
+
+
+def nvidia_anahtari(ayar_anahtari: str = "") -> str:
+    """Ayar, sonra NVIDIA_API_KEY."""
+    return ayar_anahtari or os.environ.get("NVIDIA_API_KEY", "")
 
 
 def _model_yok(model: str) -> SaglayiciTukendi:
@@ -190,3 +197,85 @@ class ClaudeAnalizci:
         if yanit.parsed_output is None:
             raise SaglayiciGecici("Claude geçerli bir çıktı üretmedi")
         return yanit.parsed_output
+
+
+NVIDIA_TABAN_URL = "https://integrate.api.nvidia.com/v1"
+_DUSUNCE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
+
+
+def json_istemi(sema: type[BaseModel]) -> str:
+    """Yapılandırılmış çıktı desteği modele göre değiştiği için şema istemle verilir."""
+    return ("\n\nYanıtını YALNIZCA aşağıdaki JSON şemasına uyan tek bir JSON nesnesi olarak ver; "
+            "açıklama, Markdown ya da kod bloğu ekleme.\n" + json.dumps(sema.model_json_schema(), ensure_ascii=False))
+
+
+NVIDIA_JSON_ISTEMI = json_istemi(HaberAnalizi)
+
+
+def _json_ayikla(metin: str) -> str:
+    """Model çıktısından JSON nesnesini ayıklar: <think> blokları ve ``` çitleri atılır."""
+    metin = _DUSUNCE.sub("", metin or "")
+    bas, son = metin.find("{"), metin.rfind("}")
+    if bas == -1 or son <= bas:
+        raise ValueError("JSON nesnesi bulunamadı")
+    return metin[bas:son + 1]
+
+
+class NvidiaAnalizci:
+    """NVIDIA build.nvidia.com (NIM) ücretsiz modelleri; OpenAI uyumlu Chat Completions uç noktası.
+
+    Ücretsiz katmanda hangi modelin açık olduğu hesaba göre değişir: modeller sırayla denenir, "model yok"
+    (404) dönen model atlanıp sıradakine geçilir. Hepsi yoksa sağlayıcı tükendi sayılır.
+    """
+
+    ad = "nvidia"
+
+    def __init__(self, modeller: list[str], istemci=None, api_anahtari: str = "", *,
+                 sema: type[BaseModel] = HaberAnalizi, sistem_istemi: str = SISTEM_ISTEMI):
+        self.sema = sema
+        self.sistem_istemi = sistem_istemi + json_istemi(sema)
+        self.modeller = [m for m in modeller if m]
+        self.model = ", ".join(self.modeller)
+        if istemci is None:
+            istemci = openai.OpenAI(api_key=nvidia_anahtari(api_anahtari) or "yok", base_url=NVIDIA_TABAN_URL,
+                                    timeout=ISTEK_ZAMAN_ASIMI, max_retries=SDK_YENIDEN_DENEME)
+        self.istemci = istemci
+
+    def analiz_et(self, *, baslik: str, govde: str, yayin: datetime) -> BaseModel:
+        gecici: SaglayiciGecici | None = None
+        for model in self.modeller:
+            try:
+                return self._tek_model(model, baslik=baslik, govde=govde, yayin=yayin)
+            except SaglayiciGecici as e:  # hız sınırı / bozuk çıktı: aynı turda sıradaki model denensin
+                gecici = e
+            except SaglayiciTukendi as e:
+                if not str(e).startswith("model bulunamadı"):
+                    raise  # kimlik/kredi: diğer modeller de aynı anahtarı kullanır
+        if gecici is not None:
+            raise gecici
+        raise SaglayiciTukendi(f"NVIDIA modellerinin hiçbiri bu hesapta kullanılamıyor: {self.model}")
+
+    def _tek_model(self, model: str, *, baslik: str, govde: str, yayin: datetime) -> BaseModel:
+        try:
+            yanit = self.istemci.chat.completions.create(
+                model=model,
+                temperature=0,
+                max_tokens=4096,
+                messages=[{"role": "system", "content": self.sistem_istemi},
+                          {"role": "user", "content": kullanici_icerigi(baslik, govde, yayin)}],
+            )
+        except (openai.AuthenticationError, openai.PermissionDeniedError) as e:
+            raise SaglayiciTukendi("NVIDIA kimlik doğrulaması/yetkisi başarısız") from e
+        except openai.APIStatusError as e:
+            if e.status_code == 402:
+                raise SaglayiciTukendi("NVIDIA kredisi bitti") from e
+            if _model_hatasi_mi(e.status_code, str(e), ("model",)):
+                raise _model_yok(model) from e
+            raise SaglayiciGecici(f"NVIDIA isteği başarısız: {type(e).__name__} {e.status_code}") from e
+        except openai.APIError as e:
+            raise SaglayiciGecici(f"NVIDIA isteği başarısız: {type(e).__name__}") from e
+        try:
+            icerik = yanit.choices[0].message.content
+            return self.sema.model_validate_json(_json_ayikla(icerik))
+        except (AttributeError, IndexError, TypeError, ValueError) as e:  # ValidationError da ValueError
+            raise SaglayiciGecici("NVIDIA çıktısı çözümlenemedi") from e

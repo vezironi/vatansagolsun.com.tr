@@ -299,7 +299,8 @@ def test_geriye_uyum_ve_ayarlar():
 
     assert eski is ClaudeAnalizci
     s = Settings(_env_file=None)
-    assert s.analiz_sirasi == ["openai", "gemini", "claude"]
+    assert s.analiz_sirasi == ["openai", "gemini", "claude", "nvidia"]
+    assert s.nvidia_api_key == "" and s.nvidia_modelleri
     assert s.openai_api_key == "" and s.gemini_api_key == ""
     assert s.openai_modeli and s.gemini_modeli and s.analiz_modeli == "claude-haiku-5-5"
 
@@ -444,7 +445,8 @@ def _ayar(**kw):
 
 
 def _anahtarsiz(monkeypatch):
-    for k in ("OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"):
+    for k in ("OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN",
+              "NVIDIA_API_KEY"):
         monkeypatch.delenv(k, raising=False)
 
 
@@ -659,3 +661,73 @@ def test_park_temizle(fabrika):
     assert z.saglayicilar[0].cagri == 1
     _cagir(z)
     assert z.saglayicilar[0].cagri == 2  # park kalktı, yeniden denendi
+
+
+# --- NVIDIA ----------------------------------------------------------------------------------------
+from app.analiz_saglayicilari import NvidiaAnalizci, _json_ayikla  # noqa: E402
+
+
+def nvidia_uret(cevaplar):
+    """cevaplar: model adı -> içerik metni ya da yükseltilecek istisna."""
+    cagrilar = []
+
+    class C:
+        def create(self, **kw):
+            cagrilar.append(kw)
+            c = cevaplar[kw["model"]]
+            if isinstance(c, Exception):
+                raise c
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=c))])
+
+    istemci = SimpleNamespace(chat=SimpleNamespace(completions=C()))
+    return NvidiaAnalizci(list(cevaplar), istemci=istemci), cagrilar
+
+
+def test_nvidia_json_ayiklar_dusunce_ve_cit():
+    metin = "<think>{yanlış}</think>\n```json\n" + GECERLI.model_dump_json() + "\n```"
+    a, cagrilar = nvidia_uret({"m1": metin})
+    assert _cagir(a) == GECERLI
+    assert cagrilar[0]["messages"][0]["content"].startswith(SISTEM_ISTEMI)
+    assert '"kisiler"' in cagrilar[0]["messages"][0]["content"]  # şema istemde
+    with pytest.raises(ValueError):
+        _json_ayikla("json yok")
+
+
+def test_nvidia_model_yoksa_siradakine_gecer():
+    yok = openai.NotFoundError("Not found for account", response=_yanit(404), body=None)
+    a, cagrilar = nvidia_uret({"m1": yok, "m2": GECERLI.model_dump_json()})
+    assert _cagir(a) == GECERLI and [c["model"] for c in cagrilar] == ["m1", "m2"]
+
+
+def test_nvidia_hic_model_yoksa_tukendi():
+    yok = openai.NotFoundError("Not found", response=_yanit(404), body=None)
+    a, _ = nvidia_uret({"m1": yok, "m2": yok})
+    with pytest.raises(SaglayiciTukendi):
+        _cagir(a)
+
+
+def test_nvidia_kimlik_hatasi_tukendi_diger_model_denenmez():
+    a, cagrilar = nvidia_uret({"m1": openai.AuthenticationError("bad", response=_yanit(401), body=None),
+                               "m2": GECERLI.model_dump_json()})
+    with pytest.raises(SaglayiciTukendi):
+        _cagir(a)
+    assert len(cagrilar) == 1
+
+
+def test_nvidia_hiz_siniri_ve_bozuk_cikti_gecici():
+    hiz = openai.RateLimitError("slow down", response=_yanit(429), body=None)
+    a, cagrilar = nvidia_uret({"m1": hiz, "m2": "bozuk"})
+    with pytest.raises(SaglayiciGecici):
+        _cagir(a)
+    assert len(cagrilar) == 2
+    a, _ = nvidia_uret({"m1": hiz, "m2": GECERLI.model_dump_json()})
+    assert _cagir(a) == GECERLI
+
+
+def test_analizci_olustur_nvidia(monkeypatch, fabrika):
+    _anahtarsiz(monkeypatch)
+    monkeypatch.setenv("NVIDIA_API_KEY", "nvapi-x")
+    z = analizci_olustur(_ayar(analiz_sirasi=["nvidia"], nvidia_modelleri=["a/b", "c/d"]), fabrika)
+    (n,) = z.saglayicilar
+    assert n.ad == "nvidia" and n.modeller == ["a/b", "c/d"]
+    assert str(n.istemci.base_url).startswith("https://integrate.api.nvidia.com/v1")

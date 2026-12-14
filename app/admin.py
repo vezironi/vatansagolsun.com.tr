@@ -11,10 +11,10 @@ from fastapi.responses import RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 from slowapi import Limiter
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
-from app import repo, toplu, webhooks
+from app import repo, toplu, webhooks, yil_tamamla
 from app.analiz import VARSAYILAN_SIRA, analiz_yapilandirildi_mi, park_temizle, saglayici_tablosu
 from app.dates import TZ, bugun
 from app.db import get_session
@@ -32,6 +32,7 @@ VARSAYILAN_SECRET = "degistir"
 SECRET_EN_AZ_UZUNLUK = 32
 KAYNAK_METIN_UZUNLUGU = 300
 YAYINDA_SAYFA_ADEDI = 50
+EKSIK_SAYFA_ADEDI = 100
 HEDEF_ID_EN_COK_HANE = 9
 INT4_EN_COK = 2_147_483_647  # PostgreSQL int4 sınırı
 SAYFA_EN_COK = 1_000_000
@@ -270,6 +271,11 @@ def _duzenle_sayfasi(
     )
 
 
+def _geri_adresi(geri: str, varsayilan: str) -> str:
+    """Yalnızca panel içi göreli adrese dönülür (açık yönlendirme olmasın)."""
+    return geri if geri.startswith("/panel") and not geri.startswith("//") and "\\" not in geri else varsayilan
+
+
 def _yayina_alindi(request: Request, arka: BackgroundTasks, s: Session, sehit: Sehit) -> None:
     """Yeni şehitse webhook duyurusunu yanıt döndükten sonra arka planda başlatır."""
     if webhooks.duyuru_hazirla(s, sehit, bugun()):
@@ -372,6 +378,7 @@ def panel_router_olustur(limiter: Limiter) -> APIRouter:
         arka: BackgroundTasks,
         csrf: Annotated[str, Form()] = "",
         islem: Annotated[str, Form()] = "",
+        notu_kaldir: Annotated[str | None, Form()] = None,
     ):
         csrf_dogrula(request, csrf)
         sehit = _sehit_getir(s, sehit_id)
@@ -379,6 +386,8 @@ def panel_router_olustur(limiter: Limiter) -> APIRouter:
             veri = veri_olustur(ham, sehit.kaynak_kodu)
         except ValueError as hata:
             return _duzenle_sayfasi(request, kullanici, sehit, ham, str(hata), 400)
+        if notu_kaldir is not None:
+            sehit.inceleme_notu = None
         repo.sehit_guncelle(s, sehit, veri, elle=True)
         if islem == "onayla":
             repo.durum_degistir(s, sehit, Durum.yayinda)
@@ -407,6 +416,51 @@ def panel_router_olustur(limiter: Limiter) -> APIRouter:
             return _duzenle_sayfasi(request, kullanici, fazla, _form_degerleri(fazla), hata, 400)
         repo.birlestir(s, hedef, fazla)
         return RedirectResponse(f"/panel/sehit/{hedef.id}", status_code=303)
+
+    @router.get("/eksikler")
+    def eksikler(request: Request, kullanici: Yonetici, s: Oturum, yil: str = "", tur: str = "hepsi",
+                 sayfa: int = 1):
+        yillar = [y for y in s.scalars(select(Sehit.yil).where(Sehit.yil.is_not(None)).distinct()
+                                       .order_by(Sehit.yil.desc()))]
+        secili = int(yil) if yil.isascii() and yil.isdigit() and len(yil) <= 4 else bugun().year
+        tur = tur if tur in ("hepsi", "eksik", "hatali") else "hepsi"
+        sayfa = min(max(sayfa, 1), SAYFA_EN_COK)
+        kosul = {"eksik": yil_tamamla.eksik_kosulu(), "hatali": Sehit.inceleme_notu.is_not(None),
+                 "hepsi": or_(yil_tamamla.eksik_kosulu(), Sehit.inceleme_notu.is_not(None))}[tur]
+        sorgu = select(Sehit).where(Sehit.yil == secili, Sehit.durum != Durum.reddedildi, kosul)
+        toplam = s.scalar(select(func.count()).select_from(sorgu.subquery()))
+        kayitlar = list(s.scalars(
+            sorgu.order_by(Sehit.inceleme_notu.is_(None), Sehit.sehadet_tarihi.desc(), Sehit.id.desc())
+            .offset((sayfa - 1) * EKSIK_SAYFA_ADEDI).limit(EKSIK_SAYFA_ADEDI)))
+        satirlar = [(k, [yil_tamamla.ZORUNLU_ALANLAR[a] for a in yil_tamamla.eksik_alanlar(k)]) for k in kayitlar]
+        return templates.TemplateResponse(
+            request, "panel/eksikler.html",
+            {"kullanici": kullanici, "csrf": csrf_token(request), "mod": "eksik", "satirlar": satirlar,
+             "yillar": yillar, "secili_yil": secili, "tur": tur, "toplam": toplam, "sayfa": sayfa,
+             "adet": EKSIK_SAYFA_ADEDI, "sonuc": request.session.pop("panel_sonuc", None),
+             "geri": str(request.url.path) + (f"?{request.url.query}" if request.url.query else "")},
+        )
+
+    @router.post("/sehit/{sehit_id:int}/sil")
+    def sehit_sil(request: Request, _: Yonetici, s: Oturum, sehit_id: int,
+                  csrf: Annotated[str, Form()] = "", geri: Annotated[str, Form()] = ""):
+        csrf_dogrula(request, csrf)
+        sehit = _sehit_getir(s, sehit_id)
+        ad = sehit.gorunen_ad
+        s.execute(update(Bildirim).where(Bildirim.sehit_id == sehit.id).values(sehit_id=None))
+        s.delete(sehit)
+        s.commit()
+        request.session["panel_sonuc"] = f"{ad} kaydı silindi."
+        return RedirectResponse(_geri_adresi(geri, "/panel/eksikler"), status_code=303)
+
+    @router.post("/sehit/{sehit_id:int}/not-temizle")
+    def not_temizle(request: Request, _: Yonetici, s: Oturum, sehit_id: int,
+                    csrf: Annotated[str, Form()] = "", geri: Annotated[str, Form()] = ""):
+        csrf_dogrula(request, csrf)
+        sehit = _sehit_getir(s, sehit_id)
+        sehit.inceleme_notu = None
+        s.commit()
+        return RedirectResponse(_geri_adresi(geri, "/panel/eksikler"), status_code=303)
 
     @router.get("/toplayici")
     def toplayici_durumu(request: Request, kullanici: Yonetici, s: Oturum, basladi: int = 0, calisiyor: int = 0):

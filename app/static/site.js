@@ -1,22 +1,7 @@
 (function () {
   "use strict";
-  var sayiBicimi = new Intl.NumberFormat("tr-TR");
 
-  // (1) Sayaçlar: sıfırdan hedefe, 1,4 sn ease-out
-  document.querySelectorAll("[data-hedef]").forEach(function (el) {
-    var hedef = parseInt(el.getAttribute("data-hedef"), 10);
-    if (!isFinite(hedef) || hedef <= 0) return;
-    var t0 = performance.now(), sure = 1400;
-    el.textContent = sayiBicimi.format(0);
-    function adim(t) {
-      var k = Math.min(1, (t - t0) / sure), e = 1 - Math.pow(1 - k, 3);
-      el.textContent = sayiBicimi.format(Math.round(hedef * e));
-      if (k < 1) requestAnimationFrame(adim);
-    }
-    requestAnimationFrame(adim);
-  });
-
-  // (2) Canlı arama: yazdıkça (kısa bir beklemeyle) sonuçlar yenilenir, kutu boşalınca
+  // (1) Canlı arama: yazdıkça (kısa bir beklemeyle) sonuçlar yenilenir, kutu boşalınca
   // liste kendiliğinden sıfırlanır. Sayfa yeniden yüklenmez; adres çubuğu güncellenir.
   var form = document.getElementById("ara");
   if (form && window.fetch && window.DOMParser) {
@@ -78,7 +63,7 @@
     form.addEventListener("submit", function (e) { e.preventDefault(); getir(); });
   }
 
-  // (3) Modal
+  // (2) Modal
   var modal = document.getElementById("modal");
   if (!modal) return;
 

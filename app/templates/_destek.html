@@ -1,0 +1,11 @@
+{% set d = ayarlar() %}
+{% if d.destek_url %}
+<aside class="destek" aria-label="Siteye destek olun">
+  <p class="destek-baslik">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 8h1a4 4 0 1 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"/><path d="M6 2v2M10 2v2M14 2v2"/></svg>
+    Sunucu masraflarına destek olun
+  </p>
+  <p class="destek-metin">Vatan Sağ Olsun reklamsız ve ücretsizdir. Sunucu, alan adı ve bakım masraflarını karşılamamıza bir kahve ısmarlayarak destek olabilirsiniz.</p>
+  <a class="destek-dugme" href="{{ d.destek_url }}" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 8h1a4 4 0 1 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"/><path d="M6 2v2M10 2v2M14 2v2"/></svg>Buy me a coffee</a>
+</aside>
+{% endif %}

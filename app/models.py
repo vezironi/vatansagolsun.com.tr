@@ -81,6 +81,8 @@ class Sehit(Base):
     isimsiz: Mapped[bool] = mapped_column(Boolean, default=False)
     kaynak_kodu: Mapped[str] = mapped_column(String(50), index=True)
     elle_duzenlendi: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false())
+    # `yil-tamamla` komutunun bulduğu çelişki/şüphe (ör. haberde başka şehadet tarihi): panelde incelenir
+    inceleme_notu: Mapped[str | None] = mapped_column(Text)
     webhook_duyurusu: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # bir kez duyurulur
     slug: Mapped[str] = mapped_column(String(300), default="")
     arama_metni: Mapped[str] = mapped_column(Text, default="", index=True)

@@ -105,7 +105,9 @@ def utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-VARSAYILAN_SIRA = ["openai", "gemini", "claude"]
+VARSAYILAN_SIRA = ["openai", "gemini", "claude", "nvidia"]
+# build.nvidia.com ücretsiz uç noktaları; hesaba göre açık olan değişir, sırayla denenir.
+NVIDIA_MODELLERI = ["deepseek-ai/deepseek-v3.1", "meta/llama-3.3-70b-instruct", "openai/gpt-oss-120b"]
 TUKENME_SURESI = timedelta(hours=24)
 TUKENDI_MESAJI = "Tüm analiz sağlayıcıları tükendi"
 BITIS_ONEKI = "until:"  # imlec = "until:<ISO>" (park bitişi); önek yoksa eski biçim: tükenme anı, +24 saat
@@ -128,13 +130,14 @@ def park_kodu(ad: str) -> str:
 
 def _anahtarlar(settings) -> dict[str, str]:
     """Sağlayıcı adı -> anahtar (ayar, yoksa ortam). Anahtarı olmayanın değeri boştur."""
-    from app.analiz_saglayicilari import gemini_anahtari
+    from app.analiz_saglayicilari import gemini_anahtari, nvidia_anahtari
 
     return {
         "openai": getattr(settings, "openai_api_key", "") or os.environ.get("OPENAI_API_KEY", ""),
         "gemini": gemini_anahtari(getattr(settings, "gemini_api_key", "")),
         "claude": (getattr(settings, "anthropic_api_key", "") or os.environ.get("ANTHROPIC_API_KEY", "")
                    or os.environ.get("ANTHROPIC_AUTH_TOKEN", "")),
+        "nvidia": nvidia_anahtari(getattr(settings, "nvidia_api_key", "")),
     }
 
 
@@ -153,7 +156,8 @@ def saglayici_tablosu(settings, session, simdi: datetime | None = None) -> list[
     simdi = simdi or utc_now()
     anahtarlar = _anahtarlar(settings)
     modeller = {"openai": getattr(settings, "openai_modeli", ""), "gemini": getattr(settings, "gemini_modeli", ""),
-                "claude": getattr(settings, "analiz_modeli", "")}
+                "claude": getattr(settings, "analiz_modeli", ""),
+                "nvidia": ", ".join(getattr(settings, "nvidia_modelleri", None) or NVIDIA_MODELLERI)}
     satirlar: list[dict] = []
     for sira, ad in enumerate(getattr(settings, "analiz_sirasi", None) or VARSAYILAN_SIRA, start=1):
         satir = {"sira": sira, "ad": ad, "anahtar_var": False, "model": "", "durum": "bilinmeyen",
@@ -319,7 +323,7 @@ def analizci_olustur(settings, session_factory=None) -> ZincirAnalizci | None:
     etkin = _etkin_saglayicilar(settings)
     if not etkin:
         return None
-    from app.analiz_saglayicilari import ClaudeAnalizci, GeminiAnalizci, OpenAIAnalizci
+    from app.analiz_saglayicilari import ClaudeAnalizci, GeminiAnalizci, NvidiaAnalizci, OpenAIAnalizci
 
     anahtarlar = _anahtarlar(settings)
     kurucular = {
@@ -327,6 +331,8 @@ def analizci_olustur(settings, session_factory=None) -> ZincirAnalizci | None:
         "gemini": lambda: GeminiAnalizci(settings.gemini_modeli, api_anahtari=anahtarlar["gemini"]),
         "claude": lambda: ClaudeAnalizci(model=settings.analiz_modeli,
                                          api_anahtari=getattr(settings, "anthropic_api_key", "")),
+        "nvidia": lambda: NvidiaAnalizci(list(getattr(settings, "nvidia_modelleri", None) or NVIDIA_MODELLERI),
+                                         api_anahtari=anahtarlar["nvidia"]),
     }
     if session_factory is None:
         session_factory = _varsayilan_oturum_fabrikasi(settings)

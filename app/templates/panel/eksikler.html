@@ -1,0 +1,55 @@
+{% extends "panel/base.html" %}
+{% block baslik %}Eksik / Hatalı{% endblock %}
+{% block icerik %}
+{% include "panel/_sekmeler.html" %}
+<h1 class="serif">Eksik / hatalı kayıtlar</h1>
+<p class="soluk">Zorunlu alanlar: soyad, şehadet tarihi (gün/ay/yıl), rütbe/görev, kurum, şehadet yeri ve şehadet olayı.
+  <code>python -m app.cli yil-tamamla {{ secili_yil }}</code> komutu bunları haberlerden doldurmaya çalışır; çelişki bulursa kayda inceleme notu bırakır.</p>
+
+<form method="get" action="/panel/eksikler" class="ara eksik-suzgec">
+  <select name="yil" aria-label="Yıl">
+    {% for y in yillar %}<option value="{{ y }}"{% if y == secili_yil %} selected{% endif %}>{{ y }}</option>{% endfor %}
+    {% if secili_yil not in yillar %}<option value="{{ secili_yil }}" selected>{{ secili_yil }}</option>{% endif %}
+  </select>
+  <select name="tur" aria-label="Tür">
+    <option value="hepsi"{% if tur == "hepsi" %} selected{% endif %}>Eksik ya da notlu</option>
+    <option value="eksik"{% if tur == "eksik" %} selected{% endif %}>Yalnızca eksik alanlı</option>
+    <option value="hatali"{% if tur == "hatali" %} selected{% endif %}>Yalnızca inceleme notlu</option>
+  </select>
+  <button type="submit">Göster</button>
+</form>
+<p class="sayilar"><b>{{ toplam }}</b> kayıt</p>
+{% if sonuc %}<p class="tamam" role="status">{{ sonuc }}</p>{% endif %}
+
+{% for k, eksik in satirlar %}
+<article class="kart kayit">
+  <header>
+    <h2 class="serif"><a href="/panel/sehit/{{ k.id }}">{{ k.gorunen_ad }}</a> <span class="soluk kayit-no">#{{ k.id }}</span></h2>
+    <span class="rozetler">
+      {% if k.durum.value == "onay_bekliyor" %}<span class="rozet">Onay bekliyor</span>{% endif %}
+      {% if k.isimsiz %}<span class="rozet uyari">İsimsiz</span>{% endif %}
+      {% if k.elle_duzenlendi %}<span class="rozet">Elle düzenlendi</span>{% endif %}
+    </span>
+  </header>
+  <p class="bilgi">
+    {% if k.sehadet_tarihi %}{{ k.sehadet_tarihi.strftime("%d.%m.%Y") }}{% elif k.yil %}{{ k.yil }}{% else %}Tarih bilinmiyor{% endif %}
+    {% if k.gorev %} · {{ k.gorev }}{% endif %}{% if k.kurum %} · {{ k.kurum }}{% endif %}{% if k.sehadet_yeri %} · {{ k.sehadet_yeri }}{% endif %}
+  </p>
+  {% if eksik %}<p class="eksik-alanlar"><span class="soluk">Eksik:</span> {% for e in eksik %}<span class="rozet eksik">{{ e }}</span> {% endfor %}</p>{% endif %}
+  {% if k.inceleme_notu %}<div class="inceleme-notu"><b>İnceleme notu</b><p>{{ k.inceleme_notu }}</p></div>{% endif %}
+  <div class="islemler">
+    <a class="dugme" href="/panel/sehit/{{ k.id }}">Düzenle</a>
+    {% if k.inceleme_notu %}
+    <form method="post" action="/panel/sehit/{{ k.id }}/not-temizle"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="geri" value="{{ geri }}"><button type="submit" class="ikincil">Notu kaldır (doğru)</button></form>
+    {% endif %}
+    <form method="post" action="/panel/sehit/{{ k.id }}/sil" onsubmit="return confirm('Bu kayıt kalıcı olarak silinsin mi? Bu işlem geri alınamaz.')"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="geri" value="{{ geri }}"><button type="submit" class="ikincil tehlike">Sil</button></form>
+  </div>
+</article>
+{% else %}
+<p class="soluk">{{ secili_yil }} yılında eksik ya da notlu kayıt yok.</p>
+{% endfor %}
+
+{% if toplam > sayfa * adet %}
+<p><a href="/panel/eksikler?yil={{ secili_yil }}&amp;tur={{ tur }}&amp;sayfa={{ sayfa + 1 }}">Sonraki sayfa</a></p>
+{% endif %}
+{% endblock %}

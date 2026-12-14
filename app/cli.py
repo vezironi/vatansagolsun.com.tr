@@ -1,11 +1,12 @@
-"""Komut satırı araçları: `sifre-olustur`, `ornek-veri`, `aktar`, `aktarim-durumu`, `sehitlerimiz-kontrol`, `topla`."""
+"""Komut satırı araçları: `sifre-olustur`, `ornek-veri`, `aktar`, `aktarim-durumu`, `sehitlerimiz-kontrol`, `topla`,
+`yil-tamamla`."""
 import argparse
 import getpass
 import random
 import sys
 from datetime import date, timedelta
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from app import aktarim, toplayici
@@ -250,6 +251,60 @@ def topla(argv: list[str]) -> int:
     return 1 if hata_var else 0
 
 
+def yil_tamamla(argv: list[str]) -> int:
+    """Bir yılın kayıtlarını NVIDIA modelleriyle tamamlar ve haber arşivinden eksik şehitleri ekler."""
+    from app import yil_tamamla as yt
+    from app.analiz import NVIDIA_MODELLERI
+    from app.analiz_saglayicilari import NvidiaAnalizci, nvidia_anahtari
+    from app.kaynaklar import arsiv
+
+    ayril = argparse.ArgumentParser(prog="python -m app.cli yil-tamamla")
+    ayril.add_argument("yil", type=int, help="ör. 2026")
+    ayril.add_argument("--sadece", choices=["haber", "kayit"],
+                       help="yalnızca haber arşivini tara ya da yalnızca var olan kayıtları tamamla")
+    ayril.add_argument("--yayinla", action="store_true",
+                       help="haberlerden bulunan yeni kişileri onay beklemeden yayına al")
+    ayril.add_argument("--bastan", action="store_true", help="işlenenleri unutup baştan başla")
+    ayril.add_argument("--en-cok", type=int, default=None, metavar="N", help="en fazla N model çağrısı yap")
+    secenekler = ayril.parse_args(argv)
+    if not 1900 <= secenekler.yil <= bugun().year:
+        print(f"Geçersiz yıl: {secenekler.yil}", file=sys.stderr)
+        return 2
+    ayarlar = get_settings()
+    anahtar = nvidia_anahtari(ayarlar.nvidia_api_key)
+    if not anahtar:
+        print("NVIDIA_API_KEY tanımlı değil (build.nvidia.com/settings/api-keys).", file=sys.stderr)
+        return 1
+    analizci = NvidiaAnalizci(list(ayarlar.nvidia_modelleri or NVIDIA_MODELLERI), api_anahtari=anahtar,
+                              sema=yt.ArsivAnalizi, sistem_istemi=yt.ARSIV_ISTEMI)
+    g = Getirici()
+    izinli = tuple(k for k in arsiv.ARSIV_KAYNAKLARI if k in ayarlar.kaynak_izinleri)
+    ogeler = None
+    if secenekler.sadece != "kayit" and izinli:
+        ogeler = lambda: arsiv.yil_ogeleri(g, secenekler.yil, izinli)  # noqa: E731
+    with sessionmaker(motor_olustur(ayarlar.database_url))() as session:
+        try:
+            sayac = yt.calistir(session, yil=secenekler.yil, g=g, analizci=analizci, ogeler=ogeler,
+                                kayitlar=secenekler.sadece != "haber", yayinla=secenekler.yayinla,
+                                bastan=secenekler.bastan, en_cok=secenekler.en_cok)
+        except KeyboardInterrupt:
+            session.rollback()
+            print("\nDurduruldu — kaldığı yerden devam için aynı komutu çalıştırın.")
+            return 130
+        kalan = len(yt.eksik_kayitlar(session, secenekler.yil))
+        notlu = session.scalar(select(func.count()).select_from(Sehit).where(
+            Sehit.yil == secenekler.yil, Sehit.inceleme_notu.is_not(None)))
+    print(f"\nyil-tamamla {secenekler.yil}: haber={sayac.haber} kayıt={sayac.kayit} yeni={sayac.yeni} "
+          f"dolduruldu={sayac.dolduruldu} not={sayac.not_eklendi} atlanan={sayac.atlanan} hatalı={sayac.hatali}")
+    if sayac.yeni and not secenekler.yayinla:
+        print(f"{sayac.yeni} yeni kayıt panelde onay bekliyor.")
+    print(f"Hâlâ eksik alanı olan {kalan} kayıt, inceleme notlu {notlu} kayıt var: "
+          f"/panel/eksikler?yil={secenekler.yil}")
+    for mesaj in sayac.mesajlar:
+        print(mesaj, file=sys.stderr)
+    return 1 if sayac.mesajlar and not any("çağrı sınırına" in m for m in sayac.mesajlar) else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     for akis in (sys.stdout, sys.stderr):  # Windows konsolu (cp1252) Türkçe harflerde çökmesin
@@ -267,8 +322,11 @@ def main(argv: list[str] | None = None) -> int:
         return topla(argv[1:])
     if argv == ["aktarim-durumu"]:
         return aktarim_durumu()
+    if argv and argv[0] == "yil-tamamla":
+        return yil_tamamla(argv[1:])
     print("Kullanım: python -m app.cli sifre-olustur | ornek-veri [--sil] [--eminim] | "
-          "aktar <egm|sg|kahramanlar|sehitlerimiz|temmuz15|hepsi> [--bastan] | aktarim-durumu | sehitlerimiz-kontrol | topla [--kaynak KOD]", file=sys.stderr)
+          "aktar <egm|sg|kahramanlar|sehitlerimiz|temmuz15|hepsi> [--bastan] | aktarim-durumu | sehitlerimiz-kontrol | topla [--kaynak KOD] | "
+          "yil-tamamla <yıl> [--sadece haber|kayit] [--yayinla] [--bastan] [--en-cok N]", file=sys.stderr)
     return 2
 
 

@@ -1,0 +1,246 @@
+from datetime import date
+
+import pytest
+from sqlalchemy import select
+
+from app import yil_tamamla as yt
+from app.analiz import SaglayiciGecici, SaglayiciTukendi
+from app.kaynaklar import KaynakHatasi, arsiv
+from app.kaynaklar.arsiv import ArsivOgesi
+from app.models import Bildirim, Durum, Kaynak, KaynakDurumu, Sehit
+
+SABAH_URL = "https://www.sabah.com.tr/gundem/2026/03/25/askeri-arac-devrildi-2-sehit"
+
+
+def _makale_html(baslik, govde, yayin="2026-03-25T10:00:00+03:00"):
+    return (f'<html><head><script type="application/ld+json">{{"@type":"NewsArticle","headline":"{baslik}",'
+            f'"datePublished":"{yayin}","articleBody":"{govde}"}}</script></head><body><h1>{baslik}</h1>'
+            f'<div class="newsBox"><p>{govde}</p></div></body></html>')
+
+
+class SahteGetirici:
+    def __init__(self, sayfalar: dict[str, str]):
+        self.sayfalar = sayfalar
+        self.istenen = []
+
+    def metin(self, kod, url, **_):
+        self.istenen.append(url)
+        if url not in self.sayfalar:
+            raise KaynakHatasi(f"{url} HTTP 404 döndü", durum_kodu=404)
+        return self.sayfalar[url]
+
+
+class SahteAnalizci:
+    def __init__(self, *cevaplar):
+        self.cevaplar = list(cevaplar)
+        self.cagrilar = []
+
+    def analiz_et(self, *, baslik, govde, yayin):
+        self.cagrilar.append((baslik, govde))
+        c = self.cevaplar.pop(0)
+        if isinstance(c, Exception):
+            raise c
+        return c
+
+
+def _kisi(**kw):
+    taban = dict(ad="Ali", soyad="Kaya", gorev="Piyade Uzman Çavuş", kategori="asker",
+                 kurum="Kara Kuvvetleri Komutanlığı", memleket="Sivas", sehadet_tarihi="2026-03-24",
+                 sehadet_yeri="Hakkari Çukurca", sehadet_olayi="Askeri araç devrildi.")
+    return yt.ArsivKisi(**{**taban, **kw})
+
+
+def _analiz(*kisiler):
+    return yt.ArsivAnalizi(sehit_haberi=True, kisiler=list(kisiler))
+
+
+def _calistir(session, g, a, ogeler=None, **kw):
+    mesajlar = []
+    sayac = yt.calistir(session, yil=2026, g=g, analizci=a, ogeler=(lambda: ogeler) if ogeler is not None else None,
+                        yaz=mesajlar.append, uyku=lambda _: None, **kw)
+    return sayac, mesajlar
+
+
+# --- eksik alanlar ------------------------------------------------------------------------------------
+
+def test_eksik_alanlar_ve_sql_kosulu(session, sehit_ekle):
+    tam = sehit_ekle(ad="Tam", gorev="Er", kurum="KKK", sehadet_yeri="Van", sehadet_olayi="x",
+                     sehadet_tarihi=date(2026, 1, 2))
+    eksik = sehit_ekle(ad="Eksik", gorev="  ", tarih_hassasiyeti="yil", sehadet_tarihi=None, yil=2026)
+    assert yt.eksik_alanlar(tam) == []
+    assert yt.eksik_alanlar(eksik) == ["sehadet_tarihi", "gorev", "kurum", "sehadet_yeri", "sehadet_olayi"]
+    bulunan = session.scalars(select(Sehit.id).where(yt.eksik_kosulu())).all()
+    assert bulunan == [eksik.id]
+
+
+# --- arşiv listeleri -----------------------------------------------------------------------------------
+
+def test_sabah_yili_aylik_arsiv_ve_slug_suzgeci():
+    xml = ('<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+           f'<url><loc>{SABAH_URL}</loc></url>'
+           '<url><loc>https://www.sabah.com.tr/ekonomi/dolar-yukseldi-7000001</loc></url>'
+           '<url><loc>https://kotu.example/sehit-7000002</loc></url></urlset>')
+    g = SahteGetirici({arsiv.SABAH_ARSIV.format(yil=2026, ay=3, ek=""): xml,
+                       arsiv.SABAH_ARSIV.format(yil=2026, ay=3, ek="-1"): xml})
+    ogeler = list(arsiv.sabah_yil(g, 2026))
+    assert [o.url for o in ogeler] == [SABAH_URL]  # tekil, yalnızca şehit geçen ve siteye ait
+    with pytest.raises(KaynakHatasi):
+        arsiv.sitemap_adresleri('<!DOCTYPE x [<!ENTITY a "b">]><urlset/>')
+
+
+def test_trt_etiket_sayfalari_yila_gore_durur():
+    def sayfa(tarih, *kimlikler):
+        return "".join(f'<a href="https://www.trthaber.com/haber/gundem/sehit-haberi-{k}.html">{tarih}</a>'
+                       for k in kimlikler)
+    g = SahteGetirici({
+        arsiv.TRT_ETIKET: sayfa("05.01.2027", 900001),
+        arsiv.TRT_ETIKET_SAYFA.format(n=2): sayfa("03.12.2026", 900002, 900003),
+        arsiv.TRT_ETIKET_SAYFA.format(n=3): sayfa("20.12.2025", 900004),
+        arsiv.TRT_ETIKET_SAYFA.format(n=4): sayfa("20.11.2025", 900005),
+    })
+    assert [o.kimlik for o in arsiv.trt_yil(g, 2026)] == ["900002", "900003"]
+    assert arsiv.TRT_ETIKET_SAYFA.format(n=4) not in g.istenen
+
+
+# --- haber taraması -------------------------------------------------------------------------------------
+
+def test_haberden_yeni_kisi_eklenir_ve_var_olan_doldurulur(session, sehit_ekle):
+    var = sehit_ekle(ad="Veli", soyad="Şahin", sehadet_tarihi=date(2026, 3, 24), gorev=None, kurum=None)
+    g = SahteGetirici({SABAH_URL: _makale_html("Askeri araç devrildi: 2 şehit", "İki askerimiz şehit oldu.")})
+    a = SahteAnalizci(_analiz(_kisi(), _kisi(ad="Veli", soyad="Şahin", gorev="Er")))
+    oge = ArsivOgesi("sabah", "u:1", SABAH_URL)
+    sayac, _ = _calistir(session, g, a, [oge], kayitlar=False)
+    assert (sayac.haber, sayac.yeni, sayac.dolduruldu) == (1, 1, 1)
+    yeni = session.scalar(select(Sehit).where(Sehit.ad == "Ali"))
+    assert yeni.durum == Durum.onay_bekliyor and yeni.sehadet_yeri == "Hakkari Çukurca"
+    assert yeni.kaynaklar[0].url == SABAH_URL and yeni.kaynaklar[0].kaynak_kodu == yt.KAYNAK_KODU
+    session.refresh(var)
+    assert var.gorev == "Er" and var.kurum == "Kara Kuvvetleri Komutanlığı"
+    # ikinci çalışma: haber işlenmiş sayılır, model çağrılmaz
+    sayac, _ = _calistir(session, g, SahteAnalizci(), [oge], kayitlar=False)
+    assert sayac.haber == 0
+
+
+def test_dolu_alan_ezilmez_tarih_celiskisi_not_olur(session, sehit_ekle):
+    var = sehit_ekle(ad="Ali", soyad="Kaya", gorev="Jandarma Er", sehadet_tarihi=date(2026, 3, 20))
+    g = SahteGetirici({SABAH_URL: _makale_html("Şehit Ali Kaya", "Ali Kaya şehit oldu.")})
+    sayac, _ = _calistir(session, g, SahteAnalizci(_analiz(_kisi())), [ArsivOgesi("sabah", "u:1", SABAH_URL)],
+                         kayitlar=False)
+    session.refresh(var)
+    assert var.gorev == "Jandarma Er"  # dolu alan korunur
+    assert var.sehadet_tarihi == date(2026, 3, 20)
+    assert "20.03.2026" in var.inceleme_notu and "24.03.2026" in var.inceleme_notu
+    assert sayac.yeni == 0 and sayac.not_eklendi == 1
+    assert session.scalar(select(Sehit).where(Sehit.yil == 2026).where(Sehit.id != var.id)) is None
+
+
+def test_baska_yil_ve_tarihsiz_yabanci_kisi_eklenmez(session):
+    g = SahteGetirici({SABAH_URL: _makale_html("Şehit anması", "Şehitlerimizi andık.")})
+    a = SahteAnalizci(_analiz(_kisi(sehadet_tarihi="2016-07-15"), _kisi(ad="Can", soyad="Er", sehadet_tarihi=None)))
+    sayac, _ = _calistir(session, g, a, [ArsivOgesi("sabah", "u:1", SABAH_URL)], kayitlar=False)
+    assert sayac.yeni == 0 and sayac.atlanan == 2
+    assert session.scalar(select(Sehit)) is None
+
+
+def test_baska_yilin_haberi_modele_gitmez(session):
+    g = SahteGetirici({SABAH_URL: _makale_html("Şehit haberi", "şehit", yayin="2025-12-30T10:00:00+03:00")})
+    a = SahteAnalizci()
+    sayac, _ = _calistir(session, g, a, [ArsivOgesi("sabah", "u:1", SABAH_URL)], kayitlar=False)
+    assert sayac.haber == 0 and a.cagrilar == []
+
+
+def test_hiz_siniri_beklenip_yeniden_denenir_tukenince_durur(session):
+    g = SahteGetirici({SABAH_URL: _makale_html("Şehit", "şehit oldu")})
+    a = SahteAnalizci(SaglayiciGecici("429"), _analiz(_kisi()))
+    sayac, _ = _calistir(session, g, a, [ArsivOgesi("sabah", "u:1", SABAH_URL)], kayitlar=False)
+    assert sayac.yeni == 1 and len(a.cagrilar) == 2
+    a = SahteAnalizci(SaglayiciTukendi("anahtar geçersiz"))
+    g.sayfalar[SABAH_URL + "-2"] = g.sayfalar[SABAH_URL]
+    sayac, _ = _calistir(session, g, a, [ArsivOgesi("sabah", "u:2", SABAH_URL + "-2")], kayitlar=False)
+    assert any("NVIDIA kullanılamıyor" in m for m in sayac.mesajlar)
+    assert session.get(KaynakDurumu, "yil_tamamla_2026").son_durum == "hata"
+
+
+def test_en_cok_sinirinda_durur(session):
+    g = SahteGetirici({SABAH_URL: _makale_html("Şehit", "şehit oldu"), SABAH_URL + "2": _makale_html("Şehit", "şehit")})
+    a = SahteAnalizci(_analiz(), _analiz())
+    sayac, _ = _calistir(session, g, a, [ArsivOgesi("sabah", "1", SABAH_URL), ArsivOgesi("sabah", "2", SABAH_URL + "2")],
+                         kayitlar=False, en_cok=1)
+    assert sayac.haber == 1 and any("çağrı sınırına" in m for m in sayac.mesajlar)
+
+
+# --- kayıt tamamlama ---------------------------------------------------------------------------------
+
+def test_eksik_kayit_kendi_kaynak_metninden_doldurulur(session, sehit_ekle):
+    sehit = sehit_ekle(ad="Ali", soyad="Kaya", sehadet_tarihi=None, tarih_hassasiyeti="yil", yil=2026)
+    session.add(Kaynak(sehit=sehit, kaynak_adi="EGM", metin="Ali Kaya 24.03.2026 tarihinde Çukurca'da şehit oldu."))
+    session.commit()
+    a = SahteAnalizci(_analiz(_kisi()))
+    sayac, mesajlar = _calistir(session, SahteGetirici({}), a)
+    session.refresh(sehit)
+    assert sayac.kayit == 1 and sayac.dolduruldu == 1
+    assert sehit.sehadet_tarihi == date(2026, 3, 24) and sehit.tarih_hassasiyeti == "tam"
+    assert yt.eksik_alanlar(sehit) == []
+    assert "EGM" in a.cagrilar[0][1] and any("dolduruldu" in m for m in mesajlar)
+
+
+def test_kaynak_metni_olmayan_kayit_modele_gitmez(session, sehit_ekle):
+    sehit_ekle(ad="Ali", soyad="Kaya", sehadet_tarihi=date(2026, 1, 1))
+    a = SahteAnalizci()
+    sayac, _ = _calistir(session, SahteGetirici({}), a)
+    assert sayac.kayit == 0 and a.cagrilar == []
+
+
+# --- panel -------------------------------------------------------------------------------------------
+
+def test_panel_eksikler_listesi_sil_ve_not_temizle(panel_client, csrf, session, sehit_ekle):
+    eksik = sehit_ekle(ad="Eksik", soyad="Kayıt", sehadet_tarihi=date(2026, 2, 2))
+    notlu = sehit_ekle(ad="Notlu", soyad="Kayıt", gorev="Er", kurum="KKK", sehadet_yeri="Van", sehadet_olayi="x",
+                       sehadet_tarihi=date(2026, 2, 3), inceleme_notu="Şehadet tarihi kayıtta 03.02.2026, haberde 04.02.2026.")
+    sehit_ekle(ad="Eski", soyad="Yıl", sehadet_tarihi=date(2016, 2, 2))
+    session.add(Bildirim(sehit_id=eksik.id, mesaj="hata var"))
+    session.commit()
+    t = panel_client.get("/panel/eksikler?yil=2026").text
+    assert "Eksik KAYIT" in t and "Notlu KAYIT" in t and "Eski YIL" not in t
+    assert "Rütbe / görev" in t and "haberde 04.02.2026" in t
+    assert "Notlu KAYIT" not in panel_client.get("/panel/eksikler?yil=2026&tur=eksik").text
+    assert "Eksik KAYIT" not in panel_client.get("/panel/eksikler?yil=2026&tur=hatali").text
+
+    token = csrf(panel_client)
+    y = panel_client.post(f"/panel/sehit/{notlu.id}/not-temizle", data={"csrf": token, "geri": "/panel/eksikler?yil=2026"},
+                          follow_redirects=False)
+    assert y.status_code == 303 and y.headers["location"] == "/panel/eksikler?yil=2026"
+    session.refresh(notlu)
+    assert notlu.inceleme_notu is None
+
+    y = panel_client.post(f"/panel/sehit/{eksik.id}/sil", data={"csrf": token, "geri": "https://kotu.example"},
+                          follow_redirects=False)
+    assert y.headers["location"] == "/panel/eksikler"  # dış adrese dönülmez
+    session.expire_all()
+    assert session.get(Sehit, eksik.id) is None
+    assert session.scalar(select(Bildirim)).sehit_id is None
+    assert panel_client.post(f"/panel/sehit/{notlu.id}/sil", data={"csrf": "sahte"}).status_code == 403
+
+
+def test_duzenlemede_inceleme_notu_kaldirilir(panel_client, csrf, session, sehit_ekle):
+    sehit = sehit_ekle(ad="Ali", soyad="Kaya", sehadet_tarihi=date(2026, 2, 3), inceleme_notu="çelişki")
+    sayfa = panel_client.get(f"/panel/sehit/{sehit.id}").text
+    assert "İnceleme notu" in sayfa and 'name="notu_kaldir" checked' in sayfa
+    panel_client.post(f"/panel/sehit/{sehit.id}", data={
+        "csrf": csrf(panel_client), "ad": "Ali", "soyad": "Kaya", "tarih_hassasiyeti": "tam",
+        "sehadet_tarihi": "2026-02-04", "kategori": "asker", "notu_kaldir": "on"})
+    session.refresh(sehit)
+    assert sehit.inceleme_notu is None and sehit.sehadet_tarihi == date(2026, 2, 4)
+
+
+# --- komut satırı -----------------------------------------------------------------------------------
+
+def test_cli_nvidia_anahtari_yoksa_hata(monkeypatch, capsys):
+    from app import cli
+    from app.config import get_settings
+
+    monkeypatch.delenv("NVIDIA_API_KEY", raising=False)
+    monkeypatch.setattr(get_settings(), "nvidia_api_key", "")
+    assert cli.main(["yil-tamamla", "2026"]) == 1
+    assert "NVIDIA_API_KEY" in capsys.readouterr().err
+    assert cli.main(["yil-tamamla", "1500"]) == 2

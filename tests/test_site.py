@@ -8,7 +8,7 @@ def test_ana_sayfa_bugun_kutusu_ve_sayac(client, sehit_ekle, monkeypatch):
     sehit_ekle(ad="Hasan", soyad="Tekin", sehadet_tarihi=date(2011, 10, 23))
     h = client.get("/").text
     assert "Bugün, 23 Ekim" in h and "Hasan TEKİN" in h and "15. yıl dönümü" in h
-    assert 'data-hedef="1"' in h  # toplam sayaç
+    assert 'data-hedef' not in h  # sayılar animasyonsuz, doğrudan yazılır
     assert h.index("Bugün, 23 Ekim") < h.index("Toplam Şehit")
 
 def test_bugun_kutusu_bossa_gizli(client, sehit_ekle, monkeypatch):
@@ -288,3 +288,23 @@ def test_canli_arama_kancalari_ve_temizle_dugmesi(client):
 def test_ozel_acilir_menu_betigi_her_sayfada(client):
     for yol in ("/", "/yil-donumleri", "/hakkinda"):
         assert "secim.js" in client.get(yol).text
+
+
+def test_mobil_menu_dugmesi_ve_gorev_rozeti(client, sehit_ekle, monkeypatch):
+    _sabit_gun(monkeypatch)
+    sehit_ekle(ad="Ali", soyad="Kaya", gorev="Piyade Uzman Çavuş", sehadet_tarihi=date(2026, 2, 2))
+    h = client.get("/").text
+    assert 'class="menu-dugme"' in h and 'aria-controls="ana-menu"' in h and 'id="ana-menu"' in h
+    assert "/static/arayuz.js" in h
+    assert '<span class="tag r-asker">Piyade Uzman Çavuş</span>' in h
+
+
+def test_destek_karti_her_sayfada_ve_kapatma_dugmesi_yok(client, monkeypatch):
+    from app.config import get_settings
+
+    h = client.get("/hakkinda").text
+    assert 'class="destek"' in h and 'href="https://www.buymeacoffee.com/vezironidev"' in h
+    assert "Sunucu masraflarına destek olun" in h and "Buy me a coffee" in h
+    assert "destek-kapat" not in h
+    monkeypatch.setattr(get_settings(), "destek_url", "")
+    assert 'class="destek"' not in client.get("/hakkinda").text

@@ -3,6 +3,7 @@
 {% block icerik %}
 <h1 class="serif">{% if sehit %}{{ sehit.gorunen_ad }}{% else %}Yeni kayıt{% endif %}</h1>
 {% if hata %}<p class="hata" role="alert">{{ hata }}</p>{% endif %}
+{% if sehit and sehit.inceleme_notu %}<div class="kart uyari-kutu inceleme-notu"><b>İnceleme notu</b><p>{{ sehit.inceleme_notu }}</p></div>{% endif %}
 <form method="post" action="{% if sehit %}/panel/sehit/{{ sehit.id }}{% else %}/panel/sehit/yeni{% endif %}" class="kart duzenle">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <label>Ad <input name="ad" value="{{ f.ad }}" required></label>
@@ -33,6 +34,7 @@
   <label>Kaynak kodu <input name="kaynak_kodu" value="{{ f.kaynak_kodu }}"></label>
   <label class="onay"><input type="checkbox" name="resmi_teyit"{% if f.resmi_teyit %} checked{% endif %}> Resmî teyit var</label>
   <label class="onay"><input type="checkbox" name="isimsiz"{% if f.isimsiz %} checked{% endif %}> İsimsiz kayıt</label>
+  {% if sehit and sehit.inceleme_notu %}<label class="onay"><input type="checkbox" name="notu_kaldir" checked> Kaydedince inceleme notunu kaldır</label>{% endif %}
   <div class="islemler">
     <button type="submit">Kaydet</button>
     {% if sehit %}<button type="submit" name="islem" value="onayla">Kaydet ve onayla</button>{% endif %}
@@ -46,6 +48,7 @@
   {% else %}
   <form method="post" action="/panel/sehit/{{ sehit.id }}/reddet" onsubmit="return confirm('Bu kayıt reddedilsin mi?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit" class="ikincil">Reddet</button></form>
   {% endif %}
+  <form method="post" action="/panel/sehit/{{ sehit.id }}/sil" onsubmit="return confirm('Bu kayıt kalıcı olarak silinsin mi? Bu işlem geri alınamaz.')"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="geri" value="/panel/eksikler?yil={{ sehit.yil or '' }}"><button type="submit" class="ikincil tehlike">Kalıcı olarak sil</button></form>
 </div>
 <form method="post" action="/panel/sehit/{{ sehit.id }}/birlestir" class="kart birlestir">
   <input type="hidden" name="csrf" value="{{ csrf }}">

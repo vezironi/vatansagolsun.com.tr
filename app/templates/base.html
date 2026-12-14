@@ -14,7 +14,10 @@
 <header>
   <div class="wrap">
     <a class="logo" href="/">VATAN<b>SAĞOLSUN</b></a>
-    <nav><a href="/#ara">Ara</a><a href="/yil-donumleri">Yıl Dönümleri</a><a href="/bannerlar">Bannerlar</a><a href="/webhooks">Webhooks</a><a href="/hakkinda">Hakkında</a><a href="/api/belgeler">API</a></nav>
+    <button class="menu-dugme" type="button" aria-label="Menü" aria-expanded="false" aria-controls="ana-menu">
+      <svg viewBox="0 0 20 14" aria-hidden="true"><path d="M0 1h20M0 7h20M0 13h20" stroke="currentColor" stroke-width="2"/></svg>
+    </button>
+    <nav id="ana-menu"><a href="/#ara">Ara</a><a href="/yil-donumleri">Yıl Dönümleri</a><a href="/bannerlar">Bannerlar</a><a href="/webhooks">Webhooks</a><a href="/hakkinda">Hakkında</a><a href="/api/belgeler">API</a></nav>
   </div>
 </header>
 
@@ -37,7 +40,9 @@
   </div>
 </footer>
 {% include "_muzik_calar.html" %}
+{% include "_destek.html" %}
 <script src="{{ statik('secim.js') }}" defer></script>
+<script src="{{ statik('arayuz.js') }}" defer></script>
 {% block son %}{% endblock %}
 </body>
 </html>
